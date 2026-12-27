@@ -45,7 +45,8 @@
     "heater_gpio": 33,
     "active_high": true,
     "pulse_ms": 100,
-    "gap_ms": 200
+    "gap_ms": 200,
+    "drive": "pulse"
   },
   "ispindel": {
     "name": "",

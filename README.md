@@ -4,8 +4,8 @@ Open-source fermentation chamber controller for the **Luckfox Pico 86 Panel**
 (720×720). It runs on the panel with no Home Assistant required: if MQTT is
 down, temperature control keeps going.
 
-Relays **pulse** (~250 ms) the 12 V coils of **RCM** DIN-rail impulse relays
-(Clipsal Acti9 iTL). They never hold, and they never switch 240 V. Two PT100s
+Relays **hold or pulse** extra-low-voltage triggers on a **plug-in RCM 240 V
+box** (factory AU plug and sockets). They never switch 240 V. Two PT100s
 are read over RS-485 (Eletechsup **PTDNC04**) through **3-pin XLRs**. Gravity
 comes from an **iSpindel / GravityMon** HTTP push. Parts: [`docs/parts.md`](docs/parts.md).
 
@@ -17,14 +17,14 @@ comes from an **iSpindel / GravityMon** HTTP push. Parts: [`docs/parts.md`](docs
 |---|---|
 | Luckfox Pico 86 Panel 1408 | UI + controller. Relays gpio32 / gpio33. RS-485 `/dev/ttyS4`. |
 | Own 12 V plug-pack (RCM) | Panel PWR **and** PTDNC04 VIN. Not from the mains relays. |
-| 2× Clipsal **A9C30111** Acti9 iTL (1P 1NO 16 A, **12 V DC** coil, RCM, DIN) | Fridge + heater. Licensed electrician, AS/NZS 3000. Alt: 12 V coil contactor (triggered — needs firmware hold). |
+| 2× AU 10 A sockets in a **plug-in RCM box** (factory 3-pin plug + 12 V/dry triggers) | Fridge + heater. You never terminate 240 V. Set Relays → Drive → **Hold**. |
 | PTDNC04 PT100 A | Modbus RTU 9600 8N1 addr 1, func 3, reg 0 fermenter, reg 1 chamber, ×0.1 |
 | Class A PT100 3-wire | CH1 / CH2 via **Neutrik NC3FD 3-pin XLR** (pin 1 P+, 2 P−, 3 GND) |
 | GravityMon / iSpindel | Wi-Fi only. HTTP POST `http://<panel>:8080/ispindel` |
 
 **Australia:** 240 V / 50 Hz. Do **not** put mains on the panel COM/NO. The
-panel relays only pulse the iTL **12 V coils** for ~250 ms. 240 V stays in a
-separate DIN box.
+panel only closes extra-low-voltage **triggers**. 240 V stays inside a
+plug-in RCM box you never open.
 
 Wiring: [`docs/schematic.html`](docs/schematic.html) · [`docs/schematic.pdf`](docs/schematic.pdf)
 

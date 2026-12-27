@@ -2,9 +2,9 @@
 """Fermenter chamber controller for the Luckfox Pico 86 Panel.
 
 - Reads temperatures over RS-485 Modbus RTU (pure pyserial, no extra libs)
-- Drives RCM DIN impulse relays (Clipsal Acti9 iTL, 12 V coil): onboard
-  relays are PULSED (~250 ms) and outlet state is tracked in software.
-  They never switch 240 V.
+- Drives a plug-in RCM 240 V box via extra-low-voltage triggers. `relays.drive`
+  is `pulse` (latching) or `hold` (triggered — gpio stays on while the socket is on).
+  Onboard relays never switch 240 V.
 - Fridge/heater interlock, compressor protection, air guard rails
 - Desync detection (temperature trend) + auto-resync failsafe
 - iSpindel via MQTT (ispindel/<name>/...) or HTTP POST /ispindel
@@ -38,7 +38,7 @@ try:
 except Exception:  # pragma: no cover
     mqtt = None
 
-VERSION = "0.2.5"
+VERSION = "0.2.6"
 log = logging.getLogger("fermenter")
 
 DEFAULTS = {
@@ -73,6 +73,7 @@ DEFAULTS = {
         "gpio_base": "/sys/class/gpio",
         "fridge_gpio": 32, "heater_gpio": 33,
         "active_high": True, "pulse_ms": 250, "gap_ms": 1000,
+        "drive": "pulse",  # pulse = latching box; hold = triggered plug-in (gpio stays on)
     },
     "ispindel": {
         "name": "",                # empty = accept the first one seen
@@ -232,7 +233,7 @@ class GPIO:
 
 
 class ToggleOutlet:
-    """A latching / impulse outlet driven by a pulsed dry-contact relay."""
+    """Fridge/heater outlet. pulse = latching click; hold = triggered coil."""
 
     def __init__(self, name, gpio, ctrl):
         self.name, self.gpio, self.ctrl = name, gpio, ctrl
@@ -241,9 +242,12 @@ class ToggleOutlet:
         self.off_since = 0.0
         self.pulses = 0
 
+    def _drive(self):
+        return (self.ctrl.cfg.c.get("relays") or {}).get("drive") or "pulse"
+
     async def pulse(self):
         r = self.ctrl.cfg.c["relays"]
-        async with self.ctrl.relay_lock:  # never two pulses at once
+        async with self.ctrl.relay_lock:
             if self.ctrl.cfg.c["dry_run"]:
                 log.info("[dry-run] would pulse %s", self.name)
             else:
@@ -253,11 +257,22 @@ class ToggleOutlet:
             self.pulses += 1
             await asyncio.sleep(r["gap_ms"] / 1000)
 
+    async def hold(self, want):
+        async with self.ctrl.relay_lock:
+            if self.ctrl.cfg.c["dry_run"]:
+                log.info("[dry-run] would hold %s %s", self.name, "ON" if want else "OFF")
+            else:
+                self.gpio.write(bool(want))
+            self.pulses += 1
+
     async def set(self, want, reason=""):
         if want == self.on:
             return
         log.info("%s -> %s (%s)", self.name, "ON" if want else "OFF", reason)
-        await self.pulse()
+        if self._drive() == "hold":
+            await self.hold(want)
+        else:
+            await self.pulse()
         self.on = want
         self.changed_at = time.time()
         if not want:

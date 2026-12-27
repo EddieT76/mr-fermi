@@ -39,7 +39,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:4px;text-align:left;font
   <span style="flex:1"></span><span class="lbl" id="upd"></span>
 </header>
 <main>
-  <div id="dryrun" class="banner" style="display:none">⚠️ <b>Dry run</b>: relays are NOT being pulsed. Turn it off under Relays once the STI-PC wiring is checked.</div>
+  <div id="dryrun" class="banner" style="display:none">⚠️ <b>Dry run</b>: relays are NOT being driven. Turn it off under Relays once the plug-in box wiring is checked.</div>
   <div id="hold" class="banner" style="display:none"></div>
   <div class="grid">
     <div class="card"><div class="lbl" id="fermlbl">Fermenter probe</div><div class="big" id="ferm">–</div><div class="lbl" id="fermsub"></div></div>
@@ -112,14 +112,16 @@ table{width:100%;border-collapse:collapse}td,th{padding:4px;text-align:left;font
   </div>
   <div class="lbl">Fermenter = channel 1, chamber air = channel 2. Calibrate with Offset (ice bath = 0.0 °C). Check the register map that came with your module.</div>
   <table><thead><tr><th>Sensor</th><th>Addr</th><th>Func</th><th>Reg</th><th>Scale</th><th>Offset °C</th></tr></thead><tbody id="sensors"></tbody></table></details>
-  <details><summary>Relays (STI-PC buttons)</summary><div class="fields">
-    <label><input data-k="dry_run" type="checkbox"> Dry run (don't pulse relays)</label>
+  <details><summary>Relays (plug-in 240 V box)</summary><div class="fields">
+    <label><input data-k="dry_run" type="checkbox"> Dry run (don't drive relays)</label>
+    <label>Drive<select data-k="relays.drive"><option value="pulse">Pulse (latching click)</option><option value="hold">Hold (triggered plug-in)</option></select></label>
     <label>Fridge GPIO<input data-k="relays.fridge_gpio" type="number"></label>
     <label>Heater GPIO<input data-k="relays.heater_gpio" type="number"></label>
     <label>Pulse ms<input data-k="relays.pulse_ms" type="number"></label>
     <label>Gap ms<input data-k="relays.gap_ms" type="number"></label>
     <label><input data-k="relays.active_high" type="checkbox"> Active high</label>
-  </div><div class="lbl">GPIO changes apply after a service restart.</div></details>
+  </div>
+  <div class="lbl">Use <b>Hold</b> for a DIY plug-in box (socket stays on while the trigger is closed). Use <b>Pulse</b> only for a latching/impulse box. GPIO changes apply after a service restart.</div></details>
   <details><summary>iSpindel</summary><div class="fields">
     <label>Name (blank = any)<input data-k="ispindel.name"></label>
     <label>Gravity unit<select data-k="ispindel.gravity_unit"><option>SG</option><option>P</option></select></label>
@@ -212,7 +214,7 @@ async function saveCfg(){
   document.querySelectorAll('[data-k]').forEach(el=>{let v=el.type=='checkbox'?el.checked:el.value;if(el.type=='number')v=+v;put(p,el.dataset.k,v)});
   p.profile={steps:[...$('steps').rows].map(r=>{const i=r.querySelectorAll('input');return{temp:+i[0].value,hours:+i[1].value,ramp_hours:+i[2].value}})};
   p.modbus.sensors={};[...$('sensors').rows].forEach(r=>{const s={};r.querySelectorAll('input').forEach(i=>s[i.dataset.s]=+i.value);p.modbus.sensors[r.dataset.n]=s});
-  if(p.dry_run===false&&C.dry_run&&!confirm('Enable relays? Make sure the STI-PC outlets show the same state as the controller (both OFF).'))return;
+  if(p.dry_run===false&&C.dry_run&&!confirm('Enable relays? Both 240 V sockets should be empty or match the controller (both OFF).'))return;
   try{C=await api('/api/config',p);fillCfg();toast('Saved');refresh()}catch(e){}
 }
 // ---- chart
