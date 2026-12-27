@@ -1,0 +1,25 @@
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# ESPHome build + real credentials (keep secrets.yaml.example)
+esphome/.esphome/
+esphome/secrets.yaml
+esphome/compile.log
+
+# Local test artefacts
+test/*.log
+test/data/
+*.log
+
+# Old tarballs
+dist/
+
+.DS_Store
+*.swp
+*~
+.idea/
+.vscode/

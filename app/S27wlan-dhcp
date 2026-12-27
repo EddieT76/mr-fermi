@@ -1,0 +1,19 @@
+#!/bin/sh
+# DHCP on wlan0 after S26wifi. Ethernet (eth0) is unchanged.
+PID=/var/run/udhcpc.wlan0.pid
+
+case "$1" in
+  start)
+    udhcpc -i wlan0 -b -S -p "$PID"
+    ;;
+  stop)
+    if [ -f "$PID" ]; then
+      kill "$(cat "$PID")" 2>/dev/null
+      rm -f "$PID"
+    fi
+    ;;
+  restart)
+    $0 stop
+    $0 start
+    ;;
+esac

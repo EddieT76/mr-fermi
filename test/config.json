@@ -1,0 +1,94 @@
+{
+  "batch_name": "",
+  "mode": "off",
+  "setpoint": 30.0,
+  "hysteresis": 0.3,
+  "air_band": 8.0,
+  "air_min": 0.5,
+  "air_max": 32.0,
+  "comp_min_off_s": 20,
+  "comp_min_on_s": 10,
+  "heat_min_off_s": 5,
+  "changeover_s": 20,
+  "sensor_timeout_s": 8,
+  "trend_check_s": 40,
+  "trend_min_delta": 0.3,
+  "auto_resync": true,
+  "dry_run": false,
+  "modbus": {
+    "port": "/dev/ttyS4",
+    "baud": 9600,
+    "poll_s": 1,
+    "timeout_s": 0.5,
+    "sensors": {
+      "fermenter": {
+        "addr": 1,
+        "func": 3,
+        "reg": 0,
+        "scale": 0.1,
+        "offset": 0.0
+      },
+      "chamber": {
+        "addr": 1,
+        "func": 3,
+        "reg": 1,
+        "scale": 0.1,
+        "offset": 0.0
+      }
+    },
+    "valid_min": -30.0,
+    "valid_max": 110.0
+  },
+  "relays": {
+    "gpio_base": "/sys/class/gpio",
+    "fridge_gpio": 32,
+    "heater_gpio": 33,
+    "active_high": true,
+    "pulse_ms": 100,
+    "gap_ms": 200
+  },
+  "ispindel": {
+    "name": "",
+    "gravity_unit": "SG",
+    "temp_backup": true,
+    "temp_blend": false,
+    "max_age_s": 2700,
+    "fg_stable_hours": 48,
+    "fg_stable_delta": 0.002
+  },
+  "mqtt": {
+    "enabled": true,
+    "host": "127.0.0.1",
+    "port": 18830,
+    "user": "",
+    "password": "",
+    "base": "fermenter",
+    "discovery": true,
+    "ispindel_topic": "ispindel/#"
+  },
+  "profile": {
+    "start": null,
+    "steps": [
+      {
+        "temp": 18.0,
+        "hours": 96.0,
+        "ramp_hours": 0.0
+      },
+      {
+        "temp": 21.0,
+        "hours": 48.0,
+        "ramp_hours": 24.0
+      },
+      {
+        "temp": 2.0,
+        "hours": 72.0,
+        "ramp_hours": 0.0
+      }
+    ]
+  },
+  "web": {
+    "port": 8080,
+    "password": ""
+  },
+  "data_dir": "../test/data"
+}

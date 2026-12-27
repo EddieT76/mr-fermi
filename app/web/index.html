@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fermenter</title>
+<style>
+:root{--bg:#14110f;--card:#1f1a17;--line:#3a312b;--fg:#f3ece4;--mut:#a89888;--amber:#f2a33a;--cold:#5ab4f0;--hot:#f0643c;--ok:#6cc070;--bad:#e5484d}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.4 system-ui,sans-serif}
+header{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font-size:19px;margin:0}.pill{padding:3px 10px;border-radius:99px;font-size:13px;background:var(--line)}
+.pill.cooling{background:var(--cold);color:#000}.pill.heating{background:var(--hot);color:#000}.pill.idle{background:var(--ok);color:#000}
+.pill.warn{background:var(--bad)}main{padding:16px;max-width:1150px;margin:auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.big{font-size:34px;font-weight:650;font-variant-numeric:tabular-nums}.lbl{color:var(--mut);font-size:13px}
+h2{font-size:16px;margin:22px 0 10px}button{background:var(--line);color:var(--fg);border:1px solid #574a40;border-radius:8px;padding:7px 12px;cursor:pointer;font:inherit}
+button:hover{border-color:var(--amber)}button.pri{background:var(--amber);color:#000;border-color:var(--amber)}
+input,select{background:#120f0d;color:var(--fg);border:1px solid var(--line);border-radius:7px;padding:6px 8px;font:inherit;width:100%}
+input[type=checkbox]{width:auto}label{display:block;font-size:13px;color:var(--mut);margin-bottom:8px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:4px 14px}
+details{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-bottom:10px}
+summary{cursor:pointer;font-weight:600}.outlet{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.dot{width:14px;height:14px;border-radius:50%;background:#444;display:inline-block;vertical-align:middle;margin-right:6px}
+.dot.on.cold{background:var(--cold);box-shadow:0 0 10px var(--cold)}.dot.on.hot{background:var(--hot);box-shadow:0 0 10px var(--hot)}
+canvas{width:100%;height:260px;display:block}.alarm{color:var(--bad)}.ev{font-size:13px;color:var(--mut);font-family:ui-monospace,monospace}
+table{width:100%;border-collapse:collapse}td,th{padding:4px;text-align:left;font-size:14px}#toast{position:fixed;bottom:16px;right:16px;padding:10px 14px;border-radius:9px;background:var(--amber);color:#000;display:none}
+.banner{background:#4a3410;border:1px solid var(--amber);padding:8px 12px;border-radius:9px;margin-bottom:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>🍺 <span id="batch">Fermenter</span></h1>
+  <span id="status" class="pill">…</span>
+  <span id="mode" class="pill"></span>
+  <span id="mqtt" class="pill"></span>
+  <span id="wifi" class="pill"></span>
+  <span id="eth" class="pill"></span>
+  <span style="flex:1"></span><span class="lbl" id="upd"></span>
+</header>
+<main>
+  <div id="dryrun" class="banner" style="display:none">⚠️ <b>Dry run</b>: relays are NOT being pulsed. Turn it off under Relays once the STI-PC wiring is checked.</div>
+  <div id="hold" class="banner" style="display:none"></div>
+  <div class="grid">
+    <div class="card"><div class="lbl" id="fermlbl">Fermenter probe</div><div class="big" id="ferm">–</div><div class="lbl" id="fermsub"></div></div>
+    <div class="card"><div class="lbl">Chamber air</div><div class="big" id="air">–</div></div>
+    <div class="card"><div class="lbl">Target</div><div class="big" id="target">–</div><div class="lbl" id="prof"></div></div>
+    <div class="card"><div class="lbl">Gravity <span id="ispname"></span></div><div class="big" id="sg">–</div><div class="lbl" id="ispinfo"></div></div>
+  </div>
+
+  <h2>Control</h2>
+  <div class="grid">
+    <div class="card">
+      <label>Mode<select id="c_mode">
+        <option value="off">Off</option><option value="beer">Beer (fermenter probe)</option>
+        <option value="chamber">Chamber (air probe)</option><option value="profile">Profile</option>
+        <option value="manual">Manual</option></select></label>
+      <label>Setpoint °C</label>
+      <div class="row"><button onclick="nudge(-0.5)">−</button><input id="c_sp" type="number" step="0.1" style="width:90px"><button onclick="nudge(0.5)">+</button><button class="pri" onclick="ctl({setpoint:+val('c_sp')})">Set</button></div>
+    </div>
+    <div class="card">
+      <div class="outlet"><span><span id="d_fridge" class="dot cold"></span><b>Fridge</b> <span class="lbl" id="t_fridge"></span></span>
+        <span class="row"><button class="man" onclick="manual('fridge',true)">On</button><button class="man" onclick="manual('fridge',false)">Off</button></span></div>
+      <div class="outlet" style="margin-top:10px"><span><span id="d_heater" class="dot hot"></span><b>Heater</b> <span class="lbl" id="t_heater"></span></span>
+        <span class="row"><button class="man" onclick="manual('heater',true)">On</button><button class="man" onclick="manual('heater',false)">Off</button></span></div>
+      <div class="lbl" style="margin-top:10px">Resync: if the STI-PC LED disagrees, tell the controller what the outlet <i>really</i> is (no pulse):</div>
+      <div class="row" style="margin-top:6px"><button onclick="resync('fridge',true)">Fridge is ON</button><button onclick="resync('fridge',false)">Fridge is OFF</button>
+        <button onclick="resync('heater',true)">Heater is ON</button><button onclick="resync('heater',false)">Heater is OFF</button></div>
+    </div>
+    <div class="card"><div class="lbl">Alarms</div><div id="alarms">none</div><button style="margin-top:8px" onclick="api('/api/alarms/clear',{}).then(j=>{S=j;render()})">Clear latched alarms</button></div>
+  </div>
+
+  <h2>History <select id="hrs" style="width:auto" onchange="loadHist()"><option value="6">6 h</option><option value="24" selected>24 h</option><option value="72">3 d</option><option value="168">7 d</option></select></h2>
+  <div class="card"><canvas id="chart"></canvas>
+    <div class="lbl"><span style="color:var(--amber)">■</span> fermenter <span style="color:#bbb">■</span> air <span style="color:var(--ok)">- -</span> target <span style="color:#c58cf0">■</span> gravity (right) · bars: <span style="color:var(--cold)">cooling</span> / <span style="color:var(--hot)">heating</span></div></div>
+
+  <h2>Configuration</h2>
+  <form id="cfg" onsubmit="return false">
+  <details open><summary>Batch &amp; control</summary><div class="fields">
+    <label>Batch name<input data-k="batch_name"></label>
+    <label>Hysteresis °C<input data-k="hysteresis" type="number" step="0.05"></label>
+    <label>Air band ± °C (beer mode)<input data-k="air_band" type="number" step="0.5"></label>
+    <label>Air minimum °C<input data-k="air_min" type="number" step="0.5"></label>
+    <label>Air maximum °C<input data-k="air_max" type="number" step="0.5"></label>
+  </div></details>
+  <details><summary>Timing &amp; safety</summary><div class="fields">
+    <label>Compressor min off (s)<input data-k="comp_min_off_s" type="number"></label>
+    <label>Compressor min on (s)<input data-k="comp_min_on_s" type="number"></label>
+    <label>Heater min off (s)<input data-k="heat_min_off_s" type="number"></label>
+    <label>Cool↔heat changeover (s)<input data-k="changeover_s" type="number"></label>
+    <label>Sensor timeout (s)<input data-k="sensor_timeout_s" type="number"></label>
+    <label>Trend check after (s)<input data-k="trend_check_s" type="number"></label>
+    <label>Trend min Δ °C<input data-k="trend_min_delta" type="number" step="0.1"></label>
+    <label><input data-k="auto_resync" type="checkbox"> Auto-resync on runaway</label>
+  </div></details>
+  <details><summary>Profile</summary>
+    <table><thead><tr><th>#</th><th>Temp °C</th><th>Hold h</th><th>Ramp-in h</th><th></th></tr></thead><tbody id="steps"></tbody></table>
+    <div class="row" style="margin-top:8px"><button onclick="addStep()">+ step</button><button onclick="ctl({profile:'start'})">Start profile now</button><button onclick="ctl({profile:'stop'})">Stop profile</button></div>
+  </details>
+  <details><summary>Sensors (Modbus RTU)</summary><div class="fields">
+    <label>Port<input data-k="modbus.port"></label><label>Baud<input data-k="modbus.baud" type="number"></label>
+    <label>Poll (s)<input data-k="modbus.poll_s" type="number" step="0.5"></label>
+    <label>Preset<select id="preset" onchange="applyPreset()">
+      <option value="">— choose module —</option>
+      <option value="3,0,1,0.1">Eletechsup PTA8C04 / PTA8D08 / PTDNC04, CWT-KWL-xPT (func 3, reg 0/1, ×0.1)</option>
+      <option value="3,32,33,0.1">ComWinTop CWT-TM-2PT (func 3, reg 0x20/0x21, ×0.1)</option>
+      <option value="4,400,401,0.1">Ebyte MA01 / ME31 PT100 (func 4, reg 0x190/0x191, ×0.1)</option>
+      <option value="3,0,1,0.01">ESP32 + MAX31865 node (func 3, reg 0/1, ×0.01)</option>
+    </select></label>
+    <label>Valid min °C<input data-k="modbus.valid_min" type="number"></label>
+    <label>Valid max °C<input data-k="modbus.valid_max" type="number"></label>
+  </div>
+  <div class="lbl">Fermenter = channel 1, chamber air = channel 2. Calibrate with Offset (ice bath = 0.0 °C). Check the register map that came with your module.</div>
+  <table><thead><tr><th>Sensor</th><th>Addr</th><th>Func</th><th>Reg</th><th>Scale</th><th>Offset °C</th></tr></thead><tbody id="sensors"></tbody></table></details>
+  <details><summary>Relays (STI-PC buttons)</summary><div class="fields">
+    <label><input data-k="dry_run" type="checkbox"> Dry run (don't pulse relays)</label>
+    <label>Fridge GPIO<input data-k="relays.fridge_gpio" type="number"></label>
+    <label>Heater GPIO<input data-k="relays.heater_gpio" type="number"></label>
+    <label>Pulse ms<input data-k="relays.pulse_ms" type="number"></label>
+    <label>Gap ms<input data-k="relays.gap_ms" type="number"></label>
+    <label><input data-k="relays.active_high" type="checkbox"> Active high</label>
+  </div><div class="lbl">GPIO changes apply after a service restart.</div></details>
+  <details><summary>iSpindel</summary><div class="fields">
+    <label>Name (blank = any)<input data-k="ispindel.name"></label>
+    <label>Gravity unit<select data-k="ispindel.gravity_unit"><option>SG</option><option>P</option></select></label>
+    <label><input data-k="ispindel.temp_backup" type="checkbox"> Use iSpindel temp if probe fails</label>
+    <label><input data-k="ispindel.temp_blend" type="checkbox"> Average iSpindel + fermenter probe (beer / profile)</label>
+    <label>iSpindel temp offset °C<input data-k="ispindel.temp_offset" type="number" step="0.1"></label>
+    <label>Max age (s)<input data-k="ispindel.max_age_s" type="number"></label>
+    <label>Stable for (h)<input data-k="ispindel.fg_stable_hours" type="number"></label>
+    <label>Stable Δ SG<input data-k="ispindel.fg_stable_delta" type="number" step="0.0005"></label>
+  </div><div class="lbl">iSpindel: MQTT to the broker below, or HTTP → this panel, path <code>/ispindel</code>, port 8080.</div></details>
+  <details><summary>MQTT / Home Assistant</summary><div class="fields">
+    <label><input data-k="mqtt.enabled" type="checkbox"> Enabled</label>
+    <label>Host<input data-k="mqtt.host"></label><label>Port<input data-k="mqtt.port" type="number"></label>
+    <label>User<input data-k="mqtt.user"></label><label>Password<input data-k="mqtt.password" type="password"></label>
+    <label>Base topic<input data-k="mqtt.base"></label><label>iSpindel topic<input data-k="mqtt.ispindel_topic"></label>
+    <label><input data-k="mqtt.discovery" type="checkbox"> HA discovery</label>
+  </div></details>
+  <details><summary>WiFi (2.4 GHz)</summary><div class="fields">
+    <label><input data-k="wifi.enabled" type="checkbox"> Enable wlan0</label>
+    <label>SSID<input data-k="wifi.ssid" placeholder="your 2.4 GHz network"></label>
+    <label>Password<input data-k="wifi.password" type="password" autocomplete="new-password"></label>
+  </div><div class="lbl">Type the password here — not in chat. Keep Ethernet plugged in, Save, then wait for the WiFi pill to show an IP. 5 GHz will not work on this panel.</div></details>
+  <details><summary>Web</summary><div class="fields">
+    <label>Web password (blank = none)<input data-k="web.password" type="password"></label>
+  </div></details>
+  <div class="row"><button class="pri" onclick="saveCfg()">Save configuration</button><span class="lbl" id="logs"></span></div>
+  </form>
+
+  <h2>Events</h2><div class="card" id="events"></div>
+</main>
+<div id="toast"></div>
+<script>
+const $=id=>document.getElementById(id), val=id=>$(id).value;
+let S={}, C={}, H=[];
+const f1=v=>v==null?'–':(+v).toFixed(1)+'°';
+function toast(m,bad){const t=$('toast');t.textContent=m;t.style.background=bad?'var(--bad)':'var(--amber)';t.style.display='block';clearTimeout(t._h);t._h=setTimeout(()=>t.style.display='none',3500)}
+async function api(path,body){const r=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});const j=await r.json();if(!r.ok){toast(j.error||r.statusText,1);throw j}return j}
+const ago=ts=>{if(!ts)return '';const s=Date.now()/1000-ts;return s<120?`${s|0}s`:s<7200?`${s/60|0}m`:`${s/3600|0}h`};
+function render(){
+  $('batch').textContent=S.batch_name||'Fermenter';
+  const st=$('status');st.textContent=S.status;st.className='pill '+(S.status||'').split(':')[0];
+  $('mode').textContent='mode: '+S.mode;$('mqtt').textContent=S.mqtt_connected?'MQTT ✓':'MQTT ✗';
+  const w=S.wifi||{};
+  $('wifi').textContent=w.associated?(w.ip?('WiFi '+w.ip):('WiFi '+(w.ssid||'on'))):(w.enabled?'WiFi ✗':'WiFi off');
+  const e=S.ethernet||{};
+  $('eth').textContent=e.ip?('ETH '+e.ip):(e.up?'ETH':'ETH ✗');
+  $('upd').textContent='v'+S.version+' · up '+ago(Date.now()/1000-S.uptime_s);
+  $('dryrun').style.display=S.dry_run?'block':'none';
+  const ho=S.hold;
+  if(ho&&ho.reason){const rs=ho.remaining_s|0;const m=rs>0?Math.max(1,Math.ceil(rs/60))+' min left': '';$('hold').style.display='block';$('hold').innerHTML='⏳ <b>'+ho.reason+'</b>'+(m?(' — '+m):'');}
+  else $('hold').style.display='none';
+  $('ferm').textContent=f1(S.fermenter_temp);
+  const src=S.control_source||'probe';
+  $('fermlbl').textContent=src==='average'?'Measuring (average)':src==='ispindel'?'Measuring (iSpindel)':'Fermenter probe';
+  $('fermsub').textContent=src==='average'?`probe ${f1(S.fermenter_temp)} · iSpindel ${S.ispindel&&S.ispindel.temperature!=null?(+S.ispindel.temperature).toFixed(1)+'°':'–'} → ${f1(S.control_temp)}`:src==='ispindel'?'probe down — using iSpindel':'';
+  if(src==='average')$('ferm').textContent=f1(S.control_temp);
+  $('air').textContent=f1(S.chamber_temp);$('target').textContent=f1(S.effective_setpoint);
+  $('prof').textContent=S.profile.running?`profile step ${S.profile.step+1}`:'';
+  const i=S.ispindel||{};$('ispname').textContent=i.name?'· '+i.name:'';
+  $('sg').textContent=i.gravity==null?'–':(S.gravity_unit=='SG'?(+i.gravity).toFixed(3):(+i.gravity).toFixed(1)+'°P');
+  $('ispinfo').textContent=i.ts?`${i.temperature!=null?(+i.temperature).toFixed(1)+'° · ':''}${i.battery!=null?(+i.battery).toFixed(2)+'V · ':''}${ago(i.ts)} ago`:'no data yet';
+  $('d_fridge').classList.toggle('on',S.cooling);$('d_heater').classList.toggle('on',S.heating);
+  $('t_fridge').textContent=(S.cooling?'on ':'off ')+ago(S.fridge_changed_at);$('t_heater').textContent=(S.heating?'on ':'off ')+ago(S.heater_changed_at);
+  document.querySelectorAll('.man').forEach(b=>b.disabled=S.mode!='manual');
+  if(document.activeElement!==$('c_mode'))$('c_mode').value=S.mode;
+  if(document.activeElement!==$('c_sp'))$('c_sp').value=S.setpoint;
+  const a=Object.entries(S.alarms||{});$('alarms').innerHTML=a.length?a.map(([k,m])=>`<div class="alarm">⚠ ${m}</div>`).join(''):'<span class="lbl">none</span>';
+  $('events').innerHTML=(S.events||[]).map(e=>`<div class="ev">${new Date(e.ts*1000).toLocaleString()} — ${e.msg}</div>`).join('');
+}
+async function refresh(){try{S=await api('/api/status');render()}catch(e){}}
+async function ctl(b){S=await api('/api/control',b);render();toast('OK')}
+function nudge(d){$('c_sp').value=(+val('c_sp')+d).toFixed(1)}
+$('c_mode').onchange=()=>ctl({mode:val('c_mode')});
+async function manual(o,on){S=await api('/api/manual',{outlet:o,on});render()}
+async function resync(o,on){if(!confirm(`Mark ${o} as ${on?'ON':'OFF'} without pulsing?`))return;S=await api('/api/resync',{outlet:o,on});render();toast('resynced')}
+// ---- config form
+const get=(o,k)=>k.split('.').reduce((a,p)=>a?.[p],o);
+function put(o,k,v){const ps=k.split('.');let a=o;ps.slice(0,-1).forEach(p=>a=a[p]??={});a[ps.at(-1)]=v}
+function fillCfg(){
+  document.querySelectorAll('[data-k]').forEach(el=>{const v=get(C,el.dataset.k);if(el.type=='checkbox')el.checked=!!v;else el.value=v??''});
+  $('steps').innerHTML=C.profile.steps.map((s,n)=>`<tr><td>${n+1}</td><td><input type="number" step="0.1" value="${s.temp}"></td><td><input type="number" step="1" value="${s.hours}"></td><td><input type="number" step="1" value="${s.ramp_hours||0}"></td><td><button onclick="this.closest('tr').remove()">✕</button></td></tr>`).join('');
+  $('sensors').innerHTML=Object.entries(C.modbus.sensors).map(([n,s])=>`<tr data-n="${n}"><td>${n}</td>${['addr','func','reg','scale','offset'].map(k=>`<td><input data-s="${k}" type="number" step="any" value="${s[k]??0}"></td>`).join('')}</tr>`).join('');
+}
+function applyPreset(){const v=val('preset');if(!v)return;const [f,r1,r2,sc]=v.split(',').map(Number);
+  [...$('sensors').rows].forEach((row,i)=>{const s=k=>row.querySelector(`[data-s=${k}]`);s('func').value=f;s('reg').value=i?r2:r1;s('scale').value=sc});
+  toast('Preset applied. Press Save configuration')}
+function addStep(){$('steps').insertAdjacentHTML('beforeend',`<tr><td>+</td><td><input type="number" step="0.1" value="18"></td><td><input type="number" value="24"></td><td><input type="number" value="0"></td><td><button onclick="this.closest('tr').remove()">✕</button></td></tr>`)}
+async function saveCfg(){
+  const p={};
+  document.querySelectorAll('[data-k]').forEach(el=>{let v=el.type=='checkbox'?el.checked:el.value;if(el.type=='number')v=+v;put(p,el.dataset.k,v)});
+  p.profile={steps:[...$('steps').rows].map(r=>{const i=r.querySelectorAll('input');return{temp:+i[0].value,hours:+i[1].value,ramp_hours:+i[2].value}})};
+  p.modbus.sensors={};[...$('sensors').rows].forEach(r=>{const s={};r.querySelectorAll('input').forEach(i=>s[i.dataset.s]=+i.value);p.modbus.sensors[r.dataset.n]=s});
+  if(p.dry_run===false&&C.dry_run&&!confirm('Enable relays? Make sure the STI-PC outlets show the same state as the controller (both OFF).'))return;
+  try{C=await api('/api/config',p);fillCfg();toast('Saved');refresh()}catch(e){}
+}
+// ---- chart
+async function loadHist(){H=await api('/api/history?hours='+val('hrs'));draw()}
+function draw(){
+  const cv=$('chart'),dpr=devicePixelRatio||1,W=cv.clientWidth,Hh=cv.clientHeight;cv.width=W*dpr;cv.height=Hh*dpr;
+  const g=cv.getContext('2d');g.scale(dpr,dpr);g.clearRect(0,0,W,Hh);
+  if(H.length<2){g.fillStyle='#a89888';g.fillText('collecting data (one point every 2 min)…',12,24);return}
+  const L=38,R=W-48,T=8,B=Hh-22,t0=H[0].ts,t1=H.at(-1).ts;
+  const ts=H.flatMap(p=>[p.ferm,p.air,p.sp]).filter(v=>v!=null);let lo=Math.floor(Math.min(...ts)-1),hi=Math.ceil(Math.max(...ts)+1);
+  const X=t=>L+(t-t0)/(t1-t0||1)*(R-L),Y=v=>B-(v-lo)/(hi-lo)*(B-T);
+  H.forEach((p,n)=>{if(n&&(p.cool||p.heat)){g.fillStyle=p.cool?'rgba(90,180,240,.18)':'rgba(240,100,60,.18)';g.fillRect(X(H[n-1].ts),T,X(p.ts)-X(H[n-1].ts)+0.5,B-T)}});
+  g.strokeStyle='#3a312b';g.fillStyle='#a89888';g.font='11px system-ui';
+  for(let v=lo;v<=hi;v+=Math.max(1,Math.round((hi-lo)/6))){g.beginPath();g.moveTo(L,Y(v));g.lineTo(R,Y(v));g.stroke();g.fillText(v+'°',4,Y(v)+4)}
+  [0,.25,.5,.75,1].forEach(f=>{const t=t0+(t1-t0)*f;g.fillText(new Date(t*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}),X(t)-14,Hh-6)});
+  const line=(k,c,dash,yf=Y)=>{g.strokeStyle=c;g.setLineDash(dash||[]);g.lineWidth=2;g.beginPath();let s=0;H.forEach(p=>{if(p[k]==null){s=0;return}s?g.lineTo(X(p.ts),yf(p[k])):g.moveTo(X(p.ts),yf(p[k]));s=1});g.stroke();g.setLineDash([])};
+  line('air','#bbb');line('sp','#6cc070',[6,4]);line('ferm','#f2a33a');
+  const sg=H.map(p=>p.sg).filter(v=>v!=null);if(sg.length>1){const a=Math.min(...sg),b=Math.max(...sg),pad=(b-a)*.1||0.002;const Y2=v=>B-(v-(a-pad))/((b+pad)-(a-pad))*(B-T);line('sg','#c58cf0',null,Y2);g.fillStyle='#c58cf0';g.fillText(b.toFixed(3),R+4,Y2(b)+4);g.fillText(a.toFixed(3),R+4,Y2(a)+4)}
+}
+addEventListener('resize',draw);
+(async()=>{C=await api('/api/config');fillCfg();await refresh();loadHist();setInterval(refresh,3000);setInterval(loadHist,120000)})();
+</script>
+</body>
+</html>

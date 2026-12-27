@@ -1,0 +1,38 @@
+#!/bin/sh
+# /etc/init.d/S98fermenter - fermentation chamber controller (Luckfox 86 Panel)
+# Runs headless; restarts automatically if it crashes. Logs: /userdata/fermenter/fermenter.log
+
+APP=/root/fermenter/fermenter.py
+CFG=/userdata/fermenter/config.json
+LOG=/userdata/fermenter/fermenter.log
+PIDFILE=/var/run/fermenter.pid
+
+supervise() {
+    while [ -f "$PIDFILE.run" ]; do
+        [ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 2000000 ] && mv "$LOG" "$LOG.1"
+        python3 "$APP" --config "$CFG" >> "$LOG" 2>&1 &
+        echo $! > "$PIDFILE"
+        wait $!
+        [ -f "$PIDFILE.run" ] && echo "$(date) fermenter exited ($?), restarting in 5s" >> "$LOG" && sleep 5
+    done
+}
+
+case "$1" in
+  start)
+    mkdir -p /userdata/fermenter
+    touch "$PIDFILE.run"
+    supervise </dev/null >/dev/null 2>&1 &
+    echo "fermenter started"
+    ;;
+  stop)
+    rm -f "$PIDFILE.run"
+    [ -f "$PIDFILE" ] && kill -TERM "$(cat "$PIDFILE")" 2>/dev/null   # switches outlets OFF on exit
+    sleep 3
+    echo "fermenter stopped"
+    ;;
+  restart) "$0" stop; "$0" start ;;
+  status)
+    if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then echo running; else echo stopped; exit 1; fi
+    ;;
+  *) echo "usage: $0 {start|stop|restart|status}"; exit 1 ;;
+esac

@@ -1,0 +1,133 @@
+# Luckfox fermenter controller
+
+Open-source fermentation chamber controller for the **Luckfox Pico 86 Panel**
+(720×720). It runs on the panel with no Home Assistant required: if MQTT is
+down, temperature control keeps going.
+
+Relays **pulse** a Crestron **STI-PC** (toggle buttons), they never hold. Two
+PT100s are read over RS-485 (Eletechsup **PTDNC04**). Gravity comes from an
+**iSpindel / GravityMon** HTTP push.
+
+**Version:** 0.2.5 · **License:** MIT
+
+## Hardware
+
+| Piece | Role |
+|---|---|
+| Luckfox Pico 86 Panel 1408 | UI + controller. Relays gpio32 / gpio33. RS-485 `/dev/ttyS4`. |
+| Own 12 V plug-pack | Panel PWR **and** PTDNC04 VIN. Do **not** take 12 V from the STI-PC. |
+| Crestron STI-PC (AU 220–240 V, 6 A combined) | Fridge on **Button A**, heater on **Button B**. |
+| PTDNC04 PT100 A | Modbus RTU 9600 8N1 addr 1, func 3, reg 0 fermenter, reg 1 chamber, ×0.1 |
+| Class A PT100 3-wire | CH1 long probe in the fermenter, CH2 short probe for chamber air |
+| GravityMon / iSpindel | Wi-Fi only. HTTP POST `http://<panel>:8080/ispindel` |
+
+**Australia:** 240 V / 50 Hz. Do **not** put mains on the panel COM/NO. The
+relays only short the STI-PC **low-voltage** toggle buttons for ~250 ms.
+
+Wiring: [`docs/schematic.html`](docs/schematic.html) · [`docs/schematic.pdf`](docs/schematic.pdf)
+
+## Layout
+
+```
+app/fermenter.py      daemon (Modbus, pulse outlets, control, MQTT/HA, :8080)
+app/web/index.html    config page
+app/sim.py            simulated chamber (--sim)
+app/vendor/paho/      paho-mqtt 2.1.0 (Eclipse Public License)
+app/S98fermenter      BusyBox init (auto-restart)
+app/S27wlan-dhcp      persist DHCP on wlan0 after S26wifi
+glass/fermenter_glass.py   720×720 touch UI (screensaver, Wi-Fi/ETH icons)
+docs/                 schematic + pin schedule
+esphome/              optional ESP32+MAX31865 (superseded by PTDNC04)
+test/                 simulator e2e + module tests
+```
+
+## Control (not PID)
+
+Bang-bang around the setpoint with hysteresis (default 0.3 °C):
+
+- start cool when beer > setpoint + hysteresis; stop when beer ≤ setpoint
+- start heat when beer < setpoint − hysteresis; stop when beer ≥ setpoint
+- never cool and heat together
+- fridge min-off 5 min / min-on 3 min, 10 min heat↔cool changeover
+- air guard: beer mode keeps chamber air within setpoint ± `air_band` (and 0.5–32 °C)
+- sensor loss → both off (iSpindel temp is backup if the fermenter probe fails)
+- optional average of probe + iSpindel (`ispindel.temp_blend`)
+- iSpindel and PT100 each have a **temp offset**
+- while waiting, status is `waiting` with `hold.reason` / `hold.remaining_s` (event every minute)
+
+Mode **off** does not run a profile even if `profile.running` is true.
+
+## Safety
+
+- Dry run **on** until both PT100s show real °C. Relays log intent but do not pulse.
+- Resync marks STI-PC state in software — it does **not** pulse.
+- SIGTERM / service stop pulses outlets **off** (software state).
+- Leave the fridge’s own thermostat in circuit at its warmest setting.
+- Use a low-watt heater with a thermal cutout.
+
+## Deploy (Luckfox)
+
+Config lives in `/userdata/fermenter/config.json` and is **not** overwritten
+by a code deploy. MQTT / Wi-Fi passwords are entered **on the web page**, never
+committed.
+
+```sh
+scp -r app/* root@PANEL:/root/fermenter/
+scp app/S98fermenter root@PANEL:/etc/init.d/S98fermenter
+scp app/S27wlan-dhcp root@PANEL:/etc/init.d/S27wlan-dhcp
+ssh root@PANEL 'chmod +x /etc/init.d/S98fermenter /etc/init.d/S27wlan-dhcp
+  mkdir -p /userdata/fermenter
+  [ -f /userdata/fermenter/config.json ] || echo "{\"dry_run\":true,\"mode\":\"off\"}" > /userdata/fermenter/config.json
+  /etc/init.d/S98fermenter restart'
+```
+
+Glass (optional): copy `glass/fermenter_glass.py` over the panel’s
+`/root/qsys-panel/qsys_panel.py` and restart the LVGL init script.
+
+Open `http://PANEL:8080`.
+
+Wi-Fi is 2.4 GHz only. Save SSID/PSK on the web page. Keep Ethernet up until
+wlan0 has a lease. `S27wlan-dhcp` brings DHCP back after reboot.
+
+## GravityMon
+
+1. Calibrate gyro **flat**.
+2. Push HTTP Post URL: `http://<panel>:8080/ispindel`
+3. Tilt→SG formula is built from **floating** points (~25–40° in water), not
+   from the ~90° config pose. A temperature-correction polynomial is **not**
+   a gravity formula.
+4. Use force-config while calibrating so the device stays awake.
+
+## API
+
+| method | path | notes |
+|---|---|---|
+| GET | `/api/status` | temps, outlets, iSpindel, alarms, wifi, ethernet, hold |
+| GET | `/api/history?hours=24` | 2-min points |
+| GET/POST | `/api/config` | secrets masked as `********` |
+| POST | `/api/control` | `{"setpoint":18.5}` `{"mode":"beer"}` `{"profile":"start"}` |
+| POST | `/api/manual` | `{"outlet":"fridge","on":true}` |
+| POST | `/api/resync` | mark real STI-PC state, no pulse |
+| POST | `/api/alarms/clear` | |
+| POST | `/ispindel` | iSpindel / GravityMon JSON |
+
+MQTT base `fermenter`: `fermenter/state` (retained), `fermenter/availability`,
+commands `fermenter/set/setpoint`, `fermenter/set/mode`. Home Assistant
+discovery creates a Fermenter device.
+
+## Tests
+
+```sh
+python -m venv .venv && .venv/bin/pip install aiohttp pyserial pymodbus amqtt
+.venv/bin/amqtt -c test/amqtt.yaml &
+(cd app && SIM_SPEED=30 ../.venv/bin/python fermenter.py --sim --config ../test/config.json --port 18080 &)
+.venv/bin/python test/test_sim.py
+```
+
+`test/test_module.py` needs `socat` + `pymodbus` (PT100 open-probe −49 °C).
+
+## Credits
+
+- [paho-mqtt](https://github.com/eclipse/paho.mqtt.python) (EPL) vendored in `app/vendor/paho`
+- [GravityMon](https://github.com/mp-se/gravitymon)
+- Luckfox Pico 86 Panel SDK
