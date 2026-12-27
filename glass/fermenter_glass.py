@@ -412,7 +412,7 @@ class Panel:
             d.rectangle((0, 0, W, H), fill=(8, 10, 14))
             outlet = self.confirm["outlet"]
             d.text((80, 220), f"RESYNC {outlet.upper()}", font=self.f_title, fill=TEXT)
-            d.text((80, 270), "Mark the real STI-PC state. No pulse.", font=self.f_sm, fill=MUTED)
+            d.text((80, 270), "Mark the real outlet state. No pulse.", font=self.f_sm, fill=MUTED)
             self.rrect(self.rects["c_on"], ICE if outlet == "fridge" else ORANGE, radius=16)
             self.rrect(self.rects["c_off"], CARD, radius=16)
             self.rrect(self.rects["c_cancel"], CARD2, radius=16)

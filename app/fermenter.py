@@ -2,8 +2,9 @@
 """Fermenter chamber controller for the Luckfox Pico 86 Panel.
 
 - Reads temperatures over RS-485 Modbus RTU (pure pyserial, no extra libs)
-- Drives a Crestron STI-PC via its *toggle* front buttons: relays are PULSED
-  and the outlet state is tracked (and persisted) in software
+- Drives RCM DIN impulse relays (Clipsal Acti9 iTL, 12 V coil): onboard
+  relays are PULSED (~250 ms) and outlet state is tracked in software.
+  They never switch 240 V.
 - Fridge/heater interlock, compressor protection, air guard rails
 - Desync detection (temperature trend) + auto-resync failsafe
 - iSpindel via MQTT (ispindel/<name>/...) or HTTP POST /ispindel
@@ -231,7 +232,7 @@ class GPIO:
 
 
 class ToggleOutlet:
-    """An STI-PC outlet driven by a relay across its toggle pushbutton."""
+    """A latching / impulse outlet driven by a pulsed dry-contact relay."""
 
     def __init__(self, name, gpio, ctrl):
         self.name, self.gpio, self.ctrl = name, gpio, ctrl

@@ -21,7 +21,7 @@
   ul{margin:4px 0 0 18px;padding:0;font-size:13px;line-height:1.5}
   .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:4px 22px}
 </style></head>
-<body><div class="wrap"><h2 style="margin:0 0 8px">Fermenter controller wiring: Luckfox 86 Panel + PT100 RS-485 module + Crestron STI-PC</h2>
+<body><div class="wrap"><h2 style="margin:0 0 8px">Fermenter controller wiring: Luckfox 86 Panel + PT100 RS-485 module + Acti9 iTL</h2>
 <svg id="d" viewBox="0 0 1000 560" xmlns="http://www.w3.org/2000/svg"></svg>
 
 <div class="grid">
@@ -37,10 +37,10 @@
 <tr><td>485 B (B−)</td><td>RS-485 <b>B</b></td><td><span class="sw" style="background:#3b82f6"></span></td></tr>
 <tr><td>GND (if the module has one)</td><td>RS-485 <b>GND</b></td><td><span class="sw" style="background:#777"></span></td></tr>
 </table>
-<h3>③ Relays → STI-PC buttons</h3>
-<table><tr><th>Panel</th><th>STI-PC</th></tr>
-<tr><td><span class="sw" style="background:#fb923c"></span>Relay 1 COM + NO (gpio32)</td><td>across <b>Button A</b> → Outlet A = <b>fridge</b></td></tr>
-<tr><td><span class="sw" style="background:#fdba74"></span>Relay 2 COM + NO (gpio33)</td><td>across <b>Button B</b> → Outlet B = <b>heater</b></td></tr>
+<h3>③ Relays → Acti9 iTL 12 V coils (RCM DIN, 240 V in a separate box)</h3>
+<table><tr><th>Panel</th><th>iTL</th></tr>
+<tr><td><span class="sw" style="background:#fb923c"></span>Relay 1 COM + NO (gpio32)</td><td>12 V pulse on <b>iTL 1 A1/A2</b> → fridge</td></tr>
+<tr><td><span class="sw" style="background:#fdba74"></span>Relay 2 COM + NO (gpio33)</td><td>12 V pulse on <b>iTL 2 A1/A2</b> → heater</td></tr>
 </table>
 </div>
 <div>
@@ -81,7 +81,7 @@ const B={
  p1:{x:820,y:20,w:160,h:120,t:'PT100 #1',s:'FERMENTER · thermowell',l:['red','red','white']},
  p2:{x:820,y:160,w:160,h:120,t:'PT100 #2',s:'CHAMBER AIR',l:['red','red','white']},
  pan:{x:300,y:380,w:400,h:150,t:'Luckfox Pico 86 Panel',s:'RS-485 = /dev/ttyS4 · relays gpio32/33',l:['PWR +','PWR −','485 A','485 B','485 GND'],r:['R1 COM','R1 NO','R2 COM','R2 NO']},
- sti:{x:820,y:380,w:160,h:150,t:'Crestron STI-PC',s:'front buttons (toggle)',l:['Btn A','Btn A','Btn B','Btn B']},
+ sti:{x:820,y:380,w:160,h:150,t:'Acti9 iTL x2',s:'12 V coil pulse · RCM DIN',l:['A1','A2','A1','A2']},
 };
 function pin(id,side,i){const b=B[id],n=b[side].length,y=b.y+34+(i+1)*(b.h-34)/(n+1);return{x:side==='l'?b.x:b.x+b.w,y}}
 const P=(id,name,side)=>{for(const s of side?[side]:['l','r']){const i=(B[id][s]||[]).indexOf(name);if(i>=0)return pin(id,s,i)}throw id+name};

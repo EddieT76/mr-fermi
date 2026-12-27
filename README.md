@@ -4,9 +4,10 @@ Open-source fermentation chamber controller for the **Luckfox Pico 86 Panel**
 (720×720). It runs on the panel with no Home Assistant required: if MQTT is
 down, temperature control keeps going.
 
-Relays **pulse** a Crestron **STI-PC** (toggle buttons), they never hold. Two
-PT100s are read over RS-485 (Eletechsup **PTDNC04**). Gravity comes from an
-**iSpindel / GravityMon** HTTP push.
+Relays **pulse** (~250 ms) the 12 V coils of **RCM** DIN-rail impulse relays
+(Clipsal Acti9 iTL). They never hold, and they never switch 240 V. Two PT100s
+are read over RS-485 (Eletechsup **PTDNC04**) through **3-pin XLRs**. Gravity
+comes from an **iSpindel / GravityMon** HTTP push. Parts: [`docs/parts.md`](docs/parts.md).
 
 **Version:** 0.2.5 · **License:** MIT
 
@@ -15,14 +16,15 @@ PT100s are read over RS-485 (Eletechsup **PTDNC04**). Gravity comes from an
 | Piece | Role |
 |---|---|
 | Luckfox Pico 86 Panel 1408 | UI + controller. Relays gpio32 / gpio33. RS-485 `/dev/ttyS4`. |
-| Own 12 V plug-pack | Panel PWR **and** PTDNC04 VIN. Do **not** take 12 V from the STI-PC. |
-| Crestron STI-PC (AU 220–240 V, 6 A combined) | Fridge on **Button A**, heater on **Button B**. |
+| Own 12 V plug-pack (RCM) | Panel PWR **and** PTDNC04 VIN. Not from the mains relays. |
+| 2× Clipsal **A9C30111** Acti9 iTL (1P 1NO 16 A, **12 V DC** coil, RCM, DIN) | Fridge + heater. Licensed electrician, AS/NZS 3000. Alt: 12 V coil contactor (triggered — needs firmware hold). |
 | PTDNC04 PT100 A | Modbus RTU 9600 8N1 addr 1, func 3, reg 0 fermenter, reg 1 chamber, ×0.1 |
-| Class A PT100 3-wire | CH1 long probe in the fermenter, CH2 short probe for chamber air |
+| Class A PT100 3-wire | CH1 / CH2 via **Neutrik NC3FD 3-pin XLR** (pin 1 P+, 2 P−, 3 GND) |
 | GravityMon / iSpindel | Wi-Fi only. HTTP POST `http://<panel>:8080/ispindel` |
 
 **Australia:** 240 V / 50 Hz. Do **not** put mains on the panel COM/NO. The
-relays only short the STI-PC **low-voltage** toggle buttons for ~250 ms.
+panel relays only pulse the iTL **12 V coils** for ~250 ms. 240 V stays in a
+separate DIN box.
 
 Wiring: [`docs/schematic.html`](docs/schematic.html) · [`docs/schematic.pdf`](docs/schematic.pdf)
 
@@ -60,7 +62,7 @@ Mode **off** does not run a profile even if `profile.running` is true.
 ## Safety
 
 - Dry run **on** until both PT100s show real °C. Relays log intent but do not pulse.
-- Resync marks STI-PC state in software — it does **not** pulse.
+- Resync marks the real outlet/LED state in software — it does **not** pulse.
 - SIGTERM / service stop pulses outlets **off** (software state).
 - Leave the fridge’s own thermostat in circuit at its warmest setting.
 - Use a low-watt heater with a thermal cutout.
@@ -150,4 +152,4 @@ firmware we vendor or talk to are listed with their licenses in
 - [ESPHome](https://esphome.io/) — optional YAML in `esphome/`
 - pymodbus (BSD), amqtt (MIT), socat (GPL-2.0) — tests
 
-Hardware brands (Luckfox, Crestron, Eletechsup, Neutrik) remain their vendors’.
+Hardware brands (Luckfox, Clipsal/Schneider, Eletechsup, Neutrik) remain their vendors’.
