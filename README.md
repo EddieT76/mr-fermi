@@ -126,8 +126,28 @@ python -m venv .venv && .venv/bin/pip install aiohttp pyserial pymodbus amqtt
 
 `test/test_module.py` needs `socat` + `pymodbus` (PT100 open-probe −49 °C).
 
-## Credits
+## Credits and licenses
 
-- [paho-mqtt](https://github.com/eclipse/paho.mqtt.python) (EPL) vendored in `app/vendor/paho`
-- [GravityMon](https://github.com/mp-se/gravitymon)
-- Luckfox Pico 86 Panel SDK
+This project is **MIT** (see [`LICENSE`](LICENSE)). Third-party code and
+firmware we vendor or talk to are listed with their licenses in
+[`THIRD_PARTY.md`](THIRD_PARTY.md).
+
+**Shipped here**
+
+- [Eclipse Paho MQTT Python Client 2.1.0](https://github.com/eclipse-paho/paho.mqtt.python) — **EPL-2.0 OR EDL-1.0**, in `app/vendor/paho/` (license texts included)
+
+**On the panel (not copied into git)**
+
+- CPython 3.11 (PSF)
+- [aiohttp](https://github.com/aio-libs/aiohttp) (Apache-2.0)
+- [pyserial](https://github.com/pyserial/pyserial) (BSD-3-Clause)
+- [Pillow](https://python-pillow.org/) (HPND) — glass UI
+
+**Paired devices / tests (not shipped)**
+
+- [GravityMon](https://github.com/mp-se/gravitymon) by Magnus Persson — GPL-3.0 / commercial; we only speak its iSpindel HTTP JSON
+- [iSpindel](https://github.com/universam1/iSpindel) (MIT) — JSON shape
+- [ESPHome](https://esphome.io/) — optional YAML in `esphome/`
+- pymodbus (BSD), amqtt (MIT), socat (GPL-2.0) — tests
+
+Hardware brands (Luckfox, Crestron, Eletechsup, Neutrik) remain their vendors’.
