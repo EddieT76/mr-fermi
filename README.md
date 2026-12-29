@@ -1,8 +1,10 @@
-# Luckfox fermenter controller
+# Mr. Fermi — Temperature Fermentation Chamber Controller
 
-Open-source fermentation chamber controller for the **Luckfox Pico 86 Panel**
-(720×720). It runs on the panel with no Home Assistant required: if MQTT is
-down, temperature control keeps going.
+Independent open-source fermentation chamber controller. **Not affiliated with
+Luckfox** or any other hardware vendor.
+
+It runs on a Luckfox Pico 86 Panel (720×720) as one supported host, with no
+Home Assistant required: if MQTT is down, temperature control keeps going.
 
 Relays **hold or pulse** extra-low-voltage triggers on a **plug-in RCM 240 V
 box** (factory AU plug and sockets). They never switch 240 V. Two PT100s
