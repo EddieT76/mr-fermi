@@ -59,6 +59,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:4px;text-align:left;font
         <option value="manual">Manual</option></select></label>
       <label>Setpoint °C</label>
       <div class="row"><button onclick="nudge(-0.5)">−</button><input id="c_sp" type="number" step="0.1" style="width:90px"><button onclick="nudge(0.5)">+</button><button class="pri" onclick="ctl({setpoint:+val('c_sp')})">Set</button></div>
+      <div class="lbl" id="learn" style="margin-top:8px"></div>
     </div>
     <div class="card">
       <div class="outlet"><span><span id="d_fridge" class="dot cold"></span><b>Fridge</b> <span class="lbl" id="t_fridge"></span></span>
@@ -80,7 +81,11 @@ table{width:100%;border-collapse:collapse}td,th{padding:4px;text-align:left;font
   <form id="cfg" onsubmit="return false">
   <details open><summary>Batch &amp; control</summary><div class="fields">
     <label>Batch name<input data-k="batch_name"></label>
-    <label>Hysteresis °C<input data-k="hysteresis" type="number" step="0.05"></label>
+    <label>Hysteresis °C (cool start)<input data-k="hysteresis" type="number" step="0.05"></label>
+    <label>Heat hysteresis °C<input data-k="hysteresis_heat" type="number" step="0.05"></label>
+    <label>Cool coast (s)<input data-k="coast_s" type="number"></label>
+    <label>Heat coast (s)<input data-k="heat_coast_s" type="number"></label>
+    <label>Learn window (s)<input data-k="learn_s" type="number"></label>
     <label>Air band ± °C (beer mode)<input data-k="air_band" type="number" step="0.5"></label>
     <label>Air minimum °C<input data-k="air_min" type="number" step="0.5"></label>
     <label>Air maximum °C<input data-k="air_max" type="number" step="0.5"></label>
@@ -183,6 +188,8 @@ function render(){
   $('air').textContent=f1(S.chamber_temp);$('target').textContent=f1(S.effective_setpoint);
   $('extraCards').innerHTML=(S.extras||[]).filter(e=>e.enabled).map(e=>`<div class="card"><div class="lbl">${e.label||e.id}</div><div class="big">${f1(e.temp)}</div></div>`).join('');
   $('prof').textContent=S.profile.running?`profile step ${S.profile.step+1}`:'';
+  const L=S.learned||{};
+  $('learn').textContent=(L.cool_n||L.heat_n)?`learned overshoot  cool ${L.cool_overshoot||0}° (n=${L.cool_n||0})  heat ${L.heat_overshoot||0}° (n=${L.heat_n||0})`:'learned overshoot: waiting for cycles';
   const i=S.ispindel||{};$('ispname').textContent=i.name?'· '+i.name:'';
   $('sg').textContent=i.gravity==null?'–':(S.gravity_unit=='SG'?(+i.gravity).toFixed(3):(+i.gravity).toFixed(1)+'°P');
   $('ispinfo').textContent=i.ts?`${i.temperature!=null?(+i.temperature).toFixed(1)+'° · ':''}${i.battery!=null?(+i.battery).toFixed(2)+'V · ':''}${ago(i.ts)} ago`:'no data yet';

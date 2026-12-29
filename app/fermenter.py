@@ -17,6 +17,7 @@ import argparse
 import asyncio
 import copy
 import csv
+import glob
 import json
 import logging
 import os
@@ -38,14 +39,18 @@ try:
 except Exception:  # pragma: no cover
     mqtt = None
 
-VERSION = "0.2.7"
+VERSION = "0.2.8"
 log = logging.getLogger("fermenter")
 
 DEFAULTS = {
     "batch_name": "",
     "mode": "off",              # off | beer | chamber | profile | manual
     "setpoint": 18.0,           # °C
-    "hysteresis": 0.3,          # start cooling > sp+h, heating < sp-h; stop at sp
+    "hysteresis": 0.3,          # start cooling > sp+h, heating < sp-h_heat
+    "hysteresis_heat": 0.2,     # tighter heat start (heater cycles cheaply)
+    "coast_s": 480,             # stop cool when wort is predicted at SP this far ahead
+    "heat_coast_s": 150,        # same for heat (shorter — element is faster)
+    "learn_s": 1200,            # after an outlet stops, watch wort this long to learn overshoot
     "air_band": 8.0,            # beer mode: chamber air kept within sp ± band
     "air_min": 0.5,             # absolute: never cool the air below this
     "air_max": 32.0,            # absolute: never heat the air above this
@@ -303,6 +308,10 @@ class Controller:
         self.ispindel = {}      # latest iSpindel values
         self.gravity_hist = deque(maxlen=2000)   # (ts, gravity)
         self.history = deque(maxlen=7 * 24 * 30)  # 2-min points for 7 days
+        self.ctl_trace = deque(maxlen=120)  # (ts, °C) for coasting
+        self.cool_overshoots = deque(maxlen=12)
+        self.heat_overshoots = deque(maxlen=12)
+        self.learn_watch = None
         self.alarms = {}
         self.events = deque(maxlen=50)
         self.trend = {}         # outlet -> (t0, air0)
@@ -331,6 +340,8 @@ class Controller:
     def save_state(self):
         st = {o.name: {"on": o.on, "changed_at": o.changed_at, "off_since": o.off_since}
               for o in (self.fridge, self.heater)}
+        st["cool_overshoots"] = list(self.cool_overshoots)
+        st["heat_overshoots"] = list(self.heat_overshoots)
         tmp = os.path.join(self.data_dir, "state.json.tmp")
         with open(tmp, "w") as f:
             json.dump(st, f)
@@ -338,18 +349,25 @@ class Controller:
 
     def load_state(self):
         p = os.path.join(self.data_dir, "state.json")
-        if not os.path.exists(p):
-            return
-        try:
-            st = json.load(open(p))
-            for o in (self.fridge, self.heater):
-                s = st.get(o.name, {})
-                o.on = bool(s.get("on", False))
-                o.changed_at = s.get("changed_at", 0)
-                o.off_since = s.get("off_since", 0)
-            log.info("restored outlet state fridge=%s heater=%s", self.fridge.on, self.heater.on)
-        except Exception as e:
-            log.warning("state restore failed: %s", e)
+        if os.path.exists(p):
+            try:
+                st = json.load(open(p))
+                for o in (self.fridge, self.heater):
+                    s = st.get(o.name, {})
+                    o.on = bool(s.get("on", False))
+                    o.changed_at = s.get("changed_at", 0)
+                    o.off_since = s.get("off_since", 0)
+                log.info("restored outlet state fridge=%s heater=%s", self.fridge.on, self.heater.on)
+                for key, dest in (("cool_overshoots", self.cool_overshoots), ("heat_overshoots", self.heat_overshoots)):
+                    dest.clear()
+                    for v in st.get(key) or []:
+                        try:
+                            dest.append(float(v))
+                        except (TypeError, ValueError):
+                            pass
+            except Exception as e:
+                log.warning("state restore failed: %s", e)
+        self.seed_learn_from_csv()
 
     def event(self, msg):
         log.info(msg)
@@ -514,6 +532,16 @@ class Controller:
             self.trend[outlet.name] = (time.time(), air)
         else:
             self.trend.pop(outlet.name, None)
+        kind = "fridge" if outlet.name == "fridge" else "heater"
+        if on:
+            if self.learn_watch and self.learn_watch.get("kind") == kind:
+                self.learn_watch = None
+        else:
+            ctl = self.temp("fermenter")
+            if ctl is None:
+                ctl = self.temp("chamber")
+            if ctl is not None:
+                self.learn_watch = {"kind": kind, "t0": time.time(), "t_stop": float(ctl), "extreme": float(ctl)}
 
     async def check_trends(self, air):
         """After switching ON, the air must move the right way."""
@@ -557,23 +585,173 @@ class Controller:
                 await self.heater.set(False, "auto-resync: runaway hot")
         # stuck-on alarms are latched: cleared by the user (Clear alarms / resync)
 
+    def temp_rate(self):
+        """Recent control-temp slope in °C/s. 0 if not enough data."""
+        tr = self.ctl_trace
+        if len(tr) < 4:
+            return 0.0
+        now = tr[-1][0]
+        window = [p for p in tr if now - p[0] <= 900]
+        if len(window) < 4:
+            return 0.0
+        t0, v0 = window[0]
+        t1, v1 = window[-1]
+        dt = t1 - t0
+        if dt < 90:
+            return 0.0
+        rate = (v1 - v0) / dt
+        return max(-0.008, min(0.008, rate))
+
+    def _median(self, xs):
+        xs = sorted(xs)
+        if not xs:
+            return 0.0
+        n = len(xs)
+        mid = n // 2
+        return xs[mid] if n % 2 else (xs[mid - 1] + xs[mid]) / 2.0
+
+    def learned_overshoot(self):
+        """Median extra °C wort moved after the outlet stopped (from past cycles)."""
+        cool = self._median(self.cool_overshoots) if len(self.cool_overshoots) >= 2 else 0.0
+        heat = self._median(self.heat_overshoots) if len(self.heat_overshoots) >= 2 else 0.0
+        return cool, heat
+
+    def learn_tick(self, ctl):
+        w = self.learn_watch
+        if not w or ctl is None:
+            return
+        try:
+            ctl = float(ctl)
+        except (TypeError, ValueError):
+            return
+        if w["kind"] == "fridge":
+            w["extreme"] = min(w["extreme"], ctl)
+        else:
+            w["extreme"] = max(w["extreme"], ctl)
+        if time.time() - w["t0"] < float(self.cfg.c.get("learn_s") or 1200):
+            return
+        if w["kind"] == "fridge":
+            over = w["t_stop"] - w["extreme"]
+            dest, label = self.cool_overshoots, "cool"
+        else:
+            over = w["extreme"] - w["t_stop"]
+            dest, label = self.heat_overshoots, "heat"
+        self.learn_watch = None
+        if 0.05 <= over <= 3.0:
+            dest.append(round(over, 3))
+            self.event(f"learned {label} overshoot {over:.2f}°C (n={len(dest)})")
+            self.save_state()
+
+    def seed_learn_from_csv(self):
+        """Walk recent CSV logs and fill overshoot deques if they are still empty."""
+        if self.cool_overshoots or self.heat_overshoots:
+            return
+        learn_s = float(self.cfg.c.get("learn_s") or 1200)
+        files = sorted(glob.glob(os.path.join(self.data_dir, "log-*.csv")))[-5:]
+        rows = []
+        for fn in files:
+            try:
+                with open(fn, newline="") as f:
+                    rows.extend(csv.DictReader(f))
+            except OSError:
+                continue
+        def num(row, k):
+            try:
+                v = row.get(k)
+                return None if v in (None, "") else float(v)
+            except (TypeError, ValueError):
+                return None
+        prev_c = prev_h = 0
+        i = 0
+        while i < len(rows):
+            row = rows[i]
+            cool = int(num(row, "cool") or 0)
+            heat = int(num(row, "heat") or 0)
+            ts = num(row, "ts")
+            ferm = num(row, "ferm")
+            if ts is None or ferm is None:
+                i += 1
+                continue
+            if prev_c == 1 and cool == 0:
+                stop, extreme, t0 = ferm, ferm, ts
+                j = i + 1
+                while j < len(rows):
+                    t2, f2 = num(rows[j], "ts"), num(rows[j], "ferm")
+                    if t2 is None or f2 is None or t2 - t0 > learn_s:
+                        break
+                    extreme = min(extreme, f2)
+                    if int(num(rows[j], "cool") or 0):
+                        break
+                    j += 1
+                over = stop - extreme
+                if 0.05 <= over <= 3.0:
+                    self.cool_overshoots.append(round(over, 3))
+            if prev_h == 1 and heat == 0:
+                stop, extreme, t0 = ferm, ferm, ts
+                j = i + 1
+                while j < len(rows):
+                    t2, f2 = num(rows[j], "ts"), num(rows[j], "ferm")
+                    if t2 is None or f2 is None or t2 - t0 > learn_s:
+                        break
+                    extreme = max(extreme, f2)
+                    if int(num(rows[j], "heat") or 0):
+                        break
+                    j += 1
+                over = extreme - stop
+                if 0.05 <= over <= 3.0:
+                    self.heat_overshoots.append(round(over, 3))
+            prev_c, prev_h = cool, heat
+            i += 1
+        if self.cool_overshoots or self.heat_overshoots:
+            log.info("seeded learn from CSV cool_n=%s heat_n=%s",
+                     len(self.cool_overshoots), len(self.heat_overshoots))
+
     def decide(self, ctl_temp, air, sp):
-        """Return (want_cool, want_heat, reason) ignoring timing constraints."""
+        """Return (want_cool, want_heat, reason) ignoring timing constraints.
+
+        Bang-bang with hysteresis, plus coasting: stop (or skip start) when the
+        wort is predicted to hit SP given the recent slope. Not PID.
+        """
         c = self.cfg.c
-        h = c["hysteresis"]
+        h = float(c["hysteresis"])
+        h_heat = float(c.get("hysteresis_heat") or h)
         cool, heat = self.fridge.on, self.heater.on
         if ctl_temp is None:
             return False, False, "no control temperature"
-        # hysteresis: start beyond sp±h, stop when sp reached
-        if cool:
-            cool = ctl_temp > sp
-        elif ctl_temp > sp + h:
-            cool = True
-        if heat:
-            heat = ctl_temp < sp
-        elif ctl_temp < sp - h:
-            heat = True
+        rate = self.temp_rate()
+        cool_coast = float(c.get("coast_s") or 0)
+        heat_coast = float(c.get("heat_coast_s") or 0)
+        pred_c = ctl_temp + rate * cool_coast
+        pred_h = ctl_temp + rate * heat_coast
+        os_c, os_h = self.learned_overshoot()
+        stop_cool = sp + 0.8 * os_c
+        stop_heat = sp - 0.8 * os_h
         reason = "control"
+        if cool:
+            if cool_coast > 0:
+                cool = pred_c > sp and ctl_temp > stop_cool
+                if not cool:
+                    reason = f"coast cool pred {pred_c:.2f}" + (f" learn {os_c:.2f}" if os_c else "")
+            else:
+                cool = ctl_temp > stop_cool
+        elif ctl_temp > sp + h:
+            if cool_coast > 0 and rate < 0 and pred_c <= sp + h:
+                reason = f"coast skip cool pred {pred_c:.2f}"
+            else:
+                cool = True
+        if heat:
+            if heat_coast > 0:
+                heat = pred_h < sp and ctl_temp < stop_heat
+                if not heat and reason == "control":
+                    reason = f"coast heat pred {pred_h:.2f}" + (f" learn {os_h:.2f}" if os_h else "")
+            else:
+                heat = ctl_temp < stop_heat
+        elif ctl_temp < sp - h_heat:
+            if heat_coast > 0 and rate > 0 and pred_h >= sp - h_heat:
+                if reason == "control":
+                    reason = f"coast skip heat pred {pred_h:.2f}"
+            else:
+                heat = True
         if air is not None:
             lo, hi = c["air_min"], c["air_max"]
             if c["mode"] in ("beer", "profile"):
@@ -582,6 +760,11 @@ class Controller:
                 cool, reason = False, f"air guard {air:.1f}<= {lo:.1f}"
             if heat and air >= hi:
                 heat, reason = False, f"air guard {air:.1f}>= {hi:.1f}"
+            # don't start an outlet if the chamber is already doing the work
+            if not self.fridge.on and cool and air < sp and rate <= 0 and ctl_temp <= sp + 2 * h:
+                cool, reason = False, f"air already cold {air:.1f}"
+            if not self.heater.on and heat and air > sp and rate >= 0 and ctl_temp >= sp - 2 * h_heat:
+                heat, reason = False, f"air already warm {air:.1f}"
         if cool and heat:
             heat = False
         return cool, heat, reason
@@ -632,7 +815,11 @@ class Controller:
             rest = c["comp_min_on_s"] - (now - (f.changed_at or 0))
             if rest > 1:
                 items.append(("fridge min-on before stop", int(rest)))
-        if decide_reason and str(decide_reason).startswith("air guard"):
+        if decide_reason and (
+            str(decide_reason).startswith("air guard")
+            or str(decide_reason).startswith("coast")
+            or str(decide_reason).startswith("air already")
+        ):
             items.append((str(decide_reason), 0))
         if not items:
             return None
@@ -678,6 +865,9 @@ class Controller:
                     self.alarm("temp_blend_partial", "iSpindel temp stale - using probe only")
                 else:
                     self.alarm("temp_blend_partial")
+            if ctl is not None:
+                self.ctl_trace.append((time.time(), float(ctl)))
+                self.learn_tick(ctl)
             cool, heat, reason = self.decide(ctl, air, sp)
             if ctl is None:
                 self.status = "fault: no sensor"
@@ -872,6 +1062,12 @@ class Controller:
             "ethernet": self.ethernet_status(),
             "hold": self.hold,
             "extras": extras,
+            "learned": {
+                "cool_overshoot": round(self.learned_overshoot()[0], 3),
+                "heat_overshoot": round(self.learned_overshoot()[1], 3),
+                "cool_n": len(self.cool_overshoots),
+                "heat_n": len(self.heat_overshoots),
+            },
         }
         for e in extras:
             snap[f"{e['id']}_temp"] = e["temp"] if e.get("enabled") else None

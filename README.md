@@ -11,7 +11,7 @@ box** (factory AU plug and sockets). They never switch 240 V. Two PT100s
 are read over RS-485 (Eletechsup **PTDNC04**) through **3-pin XLRs**. Gravity
 comes from an **iSpindel / GravityMon** HTTP push. Parts: [`docs/parts.md`](docs/parts.md).
 
-**Version:** 0.2.7 · **License:** MIT
+**Version:** 0.2.8 · **License:** MIT
 
 ## Screenshots
 
@@ -57,17 +57,16 @@ test/                 simulator e2e + module tests
 
 ## Control (not PID)
 
-Bang-bang around the setpoint with hysteresis (default 0.3 °C):
+Bang-bang around the setpoint, plus **history coasting** (still not PID):
 
-- start cool when beer > setpoint + hysteresis; stop when beer ≤ setpoint
-- start heat when beer < setpoint − hysteresis; stop when beer ≥ setpoint
+- start cool when beer > setpoint + hysteresis; start heat when beer < setpoint − heat hysteresis
+- **Coast:** if wort is already falling, stop cool when a 8-minute look-ahead hits the setpoint (heat look-ahead is 2.5 min)
+- **Learn:** after each fridge/heater stop, watch the wort for `learn_s` (20 min). Median extra drop/rise from the last cycles is used to stop earlier next time. Seeded from `log-*.csv` on boot.
 - never cool and heat together
 - fridge min-off 5 min / min-on 3 min, 10 min heat↔cool changeover
 - air guard: beer mode keeps chamber air within setpoint ± `air_band` (and 0.5–32 °C)
+- skip a new cool/heat start if the chamber air is already doing the job
 - sensor loss → both off (iSpindel temp is backup if the fermenter probe fails)
-- optional average of probe + iSpindel (`ispindel.temp_blend`)
-- iSpindel and PT100 each have a **temp offset**
-- while waiting, status is `waiting` with `hold.reason` / `hold.remaining_s` (event every minute)
 
 Mode **off** does not run a profile even if `profile.running` is true.
 
