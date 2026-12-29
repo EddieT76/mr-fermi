@@ -8,8 +8,8 @@ on the complete box (not on a bare PCB).
 
 | Qty | Part |
 |---|---|
-| 1 | `shell.stl` |
-| 1 | `service-lid.stl` |
+| 1 | [`enclosure/shell.stl`](../enclosure/shell.stl) — 140 × 220 × 50 mm |
+| 1 | [`enclosure/service-lid.stl`](../enclosure/service-lid.stl) |
 
 ## In the box (SELV only)
 

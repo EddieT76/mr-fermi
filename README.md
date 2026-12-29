@@ -9,7 +9,7 @@ box** (factory AU plug and sockets). They never switch 240 V. Two PT100s
 are read over RS-485 (Eletechsup **PTDNC04**) through **3-pin XLRs**. Gravity
 comes from an **iSpindel / GravityMon** HTTP push. Parts: [`docs/parts.md`](docs/parts.md).
 
-**Version:** 0.2.5 · **License:** MIT
+**Version:** 0.2.6 · **License:** MIT
 
 ## Hardware
 
@@ -26,7 +26,8 @@ comes from an **iSpindel / GravityMon** HTTP push. Parts: [`docs/parts.md`](docs
 panel only closes extra-low-voltage **triggers**. 240 V stays inside a
 plug-in RCM box you never open.
 
-Wiring: [`docs/schematic.html`](docs/schematic.html) · [`docs/schematic.pdf`](docs/schematic.pdf)
+Wiring: [`docs/schematic.html`](docs/schematic.html) · [`docs/schematic.pdf`](docs/schematic.pdf)  
+Enclosure: [`enclosure/PRINT.md`](enclosure/PRINT.md) · [`enclosure/shell.stl`](enclosure/shell.stl) · [`enclosure/service-lid.stl`](enclosure/service-lid.stl)
 
 ## Layout
 
@@ -38,7 +39,8 @@ app/vendor/paho/      paho-mqtt 2.1.0 (Eclipse Public License)
 app/S98fermenter      BusyBox init (auto-restart)
 app/S27wlan-dhcp      persist DHCP on wlan0 after S26wifi
 glass/fermenter_glass.py   720×720 touch UI (screensaver, Wi-Fi/ETH icons)
-docs/                 schematic + pin schedule
+enclosure/            140×220×50 mm FDM box (shell + lid STLs, SolidCraft .sc)
+docs/                 schematic + pin schedule + parts list
 esphome/              optional ESP32+MAX31865 (superseded by PTDNC04)
 test/                 simulator e2e + module tests
 ```

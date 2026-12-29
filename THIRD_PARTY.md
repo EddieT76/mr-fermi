@@ -44,8 +44,8 @@ We do **not** copy these projects. Credit is for protocols, firmware, and hardwa
 
 Luckfox Pico 86 Panel, Clipsal Acti9 iTL, Eletechsup PTDNC04, Neutrik XLRs, and the Allwinner/Luckfox BSP are **vendor products**. Their datasheets and SDKs stay with those vendors; this repo only documents how we wire and pulse them.
 
-The 3D enclosure source is SolidCraft (`.sc`) under `/home/joe/Designs/fermenter-enclosure/` — not this git tree until exported STLs are added.
+The 3D enclosure (`enclosure/`) was modelled in [SolidCraft](https://solidcraft.io/). STLs and the `.sc` source are MIT with this repo; SolidCraft is a separate CAD product.
 
 ## Trademarks
 
-Home Assistant, Luckfox, Clipsal, Schneider Electric, Neutrik, iSpindel, GravityMon, ESPHome, and Eclipse Paho are marks of their owners. Use here is descriptive only.
+Home Assistant, Luckfox, Clipsal, Schneider Electric, Neutrik, iSpindel, GravityMon, ESPHome, Eclipse Paho, and SolidCraft are marks of their owners. Use here is descriptive only.
