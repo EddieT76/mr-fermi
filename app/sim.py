@@ -64,4 +64,6 @@ class Simulator:
         out = {}
         for name, v in (("fermenter", self.beer), ("chamber", self.air)):
             out[name] = IOError("simulated timeout") if name in self.fail else v + random.uniform(-0.02, 0.02)
+        out["extra1"] = self.room + random.uniform(-0.3, 0.3)
+        out["extra2"] = self.room - 1.0
         return out

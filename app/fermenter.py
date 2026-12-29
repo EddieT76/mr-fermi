@@ -38,7 +38,7 @@ try:
 except Exception:  # pragma: no cover
     mqtt = None
 
-VERSION = "0.2.6"
+VERSION = "0.2.7"
 log = logging.getLogger("fermenter")
 
 DEFAULTS = {
@@ -65,6 +65,8 @@ DEFAULTS = {
         "sensors": {
             "fermenter": {"addr": 1, "func": 3, "reg": 0, "scale": 0.1, "offset": 0.0},
             "chamber":   {"addr": 1, "func": 3, "reg": 1, "scale": 0.1, "offset": 0.0},
+            "extra1": {"enabled": True, "label": "outside", "addr": 1, "func": 3, "reg": 2, "scale": 0.1, "offset": 0.0},
+            "extra2": {"enabled": False, "label": "aux", "addr": 1, "func": 3, "reg": 3, "scale": 0.1, "offset": 0.0},
         },
         "valid_min": -30.0,     # readings outside this range = probe open/short
         "valid_max": 110.0,
@@ -114,7 +116,7 @@ MODES = ("off", "beer", "chamber", "profile", "manual")
 def deep_merge(base, over):
     out = copy.deepcopy(base)
     for k, v in (over or {}).items():
-        if isinstance(v, dict) and isinstance(out.get(k), dict) and k != "sensors":
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
             out[k] = deep_merge(out[k], v)
         else:
             out[k] = copy.deepcopy(v)
@@ -370,6 +372,8 @@ class Controller:
             self.bus = ModbusRTU(m["port"], m["baud"], m["timeout_s"])
         out = {}
         for name, s in m["sensors"].items():
+            if name not in ("fermenter", "chamber") and not s.get("enabled", True):
+                continue
             try:
                 raw = self.bus.read(int(s["addr"]), int(s.get("func", 3)), int(s["reg"]))[0]
                 if raw in (0x7FFF, -32768):
@@ -639,9 +643,15 @@ class Controller:
         c = self.cfg.c
         await self.poll()
         air = self.temp("chamber")
-        for n in c["modbus"]["sensors"]:
-            self.alarm(f"sensor_{n}", (f"{n} sensor: {self.sensor_err.get(n, 'stale')}")
-                       if self.temp(n) is None else None)
+        for n, s in c["modbus"]["sensors"].items():
+            if n not in ("fermenter", "chamber") and not s.get("enabled", True):
+                self.alarm(f"sensor_{n}")
+                continue
+            label = s.get("label") or n
+            self.alarm(
+                f"sensor_{n}",
+                (f"{label} sensor: {self.sensor_err.get(n, 'stale')}") if self.temp(n) is None else None,
+            )
         await self.runaway_guard(air)
         await self.check_trends(air)
 
@@ -841,7 +851,8 @@ class Controller:
     def snapshot(self):
         c = self.cfg.c
         t, step = self.profile_target()
-        return {
+        extras = self.extras_public()
+        snap = {
             "version": VERSION, "ts": time.time(), "uptime_s": int(time.time() - self.started),
             "batch_name": c["batch_name"], "mode": c["mode"], "status": self.status,
             "setpoint": c["setpoint"], "effective_setpoint": self.effective_setpoint(),
@@ -860,13 +871,34 @@ class Controller:
             "wifi": self.wifi_status(),
             "ethernet": self.ethernet_status(),
             "hold": self.hold,
+            "extras": extras,
         }
+        for e in extras:
+            snap[f"{e['id']}_temp"] = e["temp"] if e.get("enabled") else None
+        return snap
+
+    def extras_public(self):
+        out = []
+        for n, s in (self.cfg.c["modbus"].get("sensors") or {}).items():
+            if n in ("fermenter", "chamber"):
+                continue
+            enabled = bool(s.get("enabled", True))
+            out.append({
+                "id": n,
+                "label": s.get("label") or n,
+                "enabled": enabled,
+                "temp": self.temp(n) if enabled else None,
+            })
+        return out
 
     def record(self):
         s = self.snapshot()
         pt = {"ts": int(s["ts"]), "ferm": s["fermenter_temp"], "air": s["chamber_temp"],
               "sp": s["effective_setpoint"], "cool": int(s["cooling"]), "heat": int(s["heating"]),
               "sg": s["ispindel"]["gravity"]}
+        for e in s.get("extras") or []:
+            if e.get("enabled"):
+                pt[e["id"]] = e.get("temp")
         self.history.append(pt)
         try:
             fn = os.path.join(self.data_dir, time.strftime("log-%Y%m%d.csv"))
@@ -965,7 +997,7 @@ class MQTTBridge:
     def discovery(self):
         b = self.base
         dev = {"identifiers": [f"{b}_luckfox"], "name": "Fermenter", "manufacturer": "DIY",
-               "model": "Luckfox Pico 86 Panel + STI-PC", "sw_version": VERSION}
+               "model": "Mr. Fermi fermenter", "sw_version": VERSION}
         common = {"availability_topic": f"{b}/availability", "state_topic": f"{b}/state", "device": dev}
         ents = [
             ("sensor", "fermenter_temp", {"name": "Fermenter temperature", "device_class": "temperature",
@@ -997,6 +1029,15 @@ class MQTTBridge:
             ("select", "mode", {"name": "Mode", "options": list(MODES), "command_topic": f"{b}/set/mode",
              "value_template": "{{ value_json.mode }}"}),
         ]
+        for e in self.ctrl.extras_public():
+            if not e.get("enabled"):
+                continue
+            oid = e["id"]
+            ents.append(("sensor", oid, {
+                "name": f"{e['label']} temperature", "device_class": "temperature",
+                "unit_of_measurement": "°C", "state_class": "measurement",
+                "value_template": "{{ value_json." + oid + "_temp }}",
+            }))
         for comp, oid, cfg in ents:
             payload = dict(common, unique_id=f"{b}_{oid}", object_id=f"{b}_{oid}", **cfg)
             self.cli.publish(f"homeassistant/{comp}/{b}/{oid}/config", json.dumps(payload), retain=True)

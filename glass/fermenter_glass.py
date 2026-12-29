@@ -269,6 +269,10 @@ class Panel:
                     (st.get("ethernet") or {}).get("ip"),
                     (st.get("hold") or {}).get("reason"),
                     int((st.get("hold") or {}).get("remaining_s") or 0) // 60,
+                    tuple(
+                        (e.get("id"), e.get("label"), e.get("enabled"), e.get("temp"))
+                        for e in (st.get("extras") or [])
+                    ),
                 )
                 if snap != self._snap:
                     prev_al = None if self._snap is None else self._snap[13]
@@ -360,9 +364,18 @@ class Panel:
         except (TypeError, ValueError):
             pass
         age_txt, stale = fmt_age(isp.get("ts"), max_age)
-        d.text((24, 338), f"iSpindel  {itxt}°", font=self.f_sm, fill=TEXT)
-        d.text((300, 338), btxt, font=self.f_sm, fill=bfill)
-        d.text((470, 338), age_txt, font=self.f_sm, fill=MUTED if stale else TEXT)
+        extras = [e for e in (st.get("extras") or []) if e.get("enabled")]
+        if extras:
+            bits = []
+            for e in extras[:2]:
+                bits.append(f"{str(e.get('label') or e.get('id'))[:8]} {fmt_temp(e.get('temp'))}°")
+            d.text((24, 318), "   ".join(bits), font=self.f_sm, fill=MUTED)
+            isp_y = 354
+        else:
+            isp_y = 338
+        d.text((24, isp_y), f"iSpindel  {itxt}°", font=self.f_sm, fill=TEXT)
+        d.text((300, isp_y), btxt, font=self.f_sm, fill=bfill)
+        d.text((470, isp_y), age_txt, font=self.f_sm, fill=MUTED if stale else TEXT)
 
         self.rrect(self.rects["minus"], CARD, radius=16)
         self.rrect(self.rects["plus"], CARD, radius=16)

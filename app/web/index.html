@@ -12,6 +12,7 @@ header h1{font-size:19px;margin:0}.pill{padding:3px 10px;border-radius:99px;font
 .pill.cooling{background:var(--cold);color:#000}.pill.heating{background:var(--hot);color:#000}.pill.idle{background:var(--ok);color:#000}
 .pill.warn{background:var(--bad)}main{padding:16px;max-width:1150px;margin:auto}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+#extraCards{display:contents}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
 .big{font-size:34px;font-weight:650;font-variant-numeric:tabular-nums}.lbl{color:var(--mut);font-size:13px}
 h2{font-size:16px;margin:22px 0 10px}button{background:var(--line);color:var(--fg);border:1px solid #574a40;border-radius:8px;padding:7px 12px;cursor:pointer;font:inherit}
@@ -44,6 +45,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:4px;text-align:left;font
   <div class="grid">
     <div class="card"><div class="lbl" id="fermlbl">Fermenter probe</div><div class="big" id="ferm">–</div><div class="lbl" id="fermsub"></div></div>
     <div class="card"><div class="lbl">Chamber air</div><div class="big" id="air">–</div></div>
+    <span id="extraCards"></span>
     <div class="card"><div class="lbl">Target</div><div class="big" id="target">–</div><div class="lbl" id="prof"></div></div>
     <div class="card"><div class="lbl">Gravity <span id="ispname"></span></div><div class="big" id="sg">–</div><div class="lbl" id="ispinfo"></div></div>
   </div>
@@ -110,8 +112,8 @@ table{width:100%;border-collapse:collapse}td,th{padding:4px;text-align:left;font
     <label>Valid min °C<input data-k="modbus.valid_min" type="number"></label>
     <label>Valid max °C<input data-k="modbus.valid_max" type="number"></label>
   </div>
-  <div class="lbl">Fermenter = channel 1, chamber air = channel 2. Calibrate with Offset (ice bath = 0.0 °C). Check the register map that came with your module.</div>
-  <table><thead><tr><th>Sensor</th><th>Addr</th><th>Func</th><th>Reg</th><th>Scale</th><th>Offset °C</th></tr></thead><tbody id="sensors"></tbody></table></details>
+  <div class="lbl">Fermenter = CH1, chamber air = CH2. Extra 1/2 are custom (default extra1 = outside on CH3 / reg 2). Offset: ice bath = 0.0 °C. PTDNC04 4-ch uses reg 0–3 on addr 1; a second module uses addr 2.</div>
+  <table><thead><tr><th>On</th><th>Name</th><th>Addr</th><th>Func</th><th>Reg</th><th>Scale</th><th>Offset °C</th></tr></thead><tbody id="sensors"></tbody></table></details>
   <details><summary>Relays (plug-in 240 V box)</summary><div class="fields">
     <label><input data-k="dry_run" type="checkbox"> Dry run (don't drive relays)</label>
     <label>Drive<select data-k="relays.drive"><option value="pulse">Pulse (latching click)</option><option value="hold">Hold (triggered plug-in)</option></select></label>
@@ -179,6 +181,7 @@ function render(){
   $('fermsub').textContent=src==='average'?`probe ${f1(S.fermenter_temp)} · iSpindel ${S.ispindel&&S.ispindel.temperature!=null?(+S.ispindel.temperature).toFixed(1)+'°':'–'} → ${f1(S.control_temp)}`:src==='ispindel'?'probe down — using iSpindel':'';
   if(src==='average')$('ferm').textContent=f1(S.control_temp);
   $('air').textContent=f1(S.chamber_temp);$('target').textContent=f1(S.effective_setpoint);
+  $('extraCards').innerHTML=(S.extras||[]).filter(e=>e.enabled).map(e=>`<div class="card"><div class="lbl">${e.label||e.id}</div><div class="big">${f1(e.temp)}</div></div>`).join('');
   $('prof').textContent=S.profile.running?`profile step ${S.profile.step+1}`:'';
   const i=S.ispindel||{};$('ispname').textContent=i.name?'· '+i.name:'';
   $('sg').textContent=i.gravity==null?'–':(S.gravity_unit=='SG'?(+i.gravity).toFixed(3):(+i.gravity).toFixed(1)+'°P');
@@ -203,17 +206,29 @@ function put(o,k,v){const ps=k.split('.');let a=o;ps.slice(0,-1).forEach(p=>a=a[
 function fillCfg(){
   document.querySelectorAll('[data-k]').forEach(el=>{const v=get(C,el.dataset.k);if(el.type=='checkbox')el.checked=!!v;else el.value=v??''});
   $('steps').innerHTML=C.profile.steps.map((s,n)=>`<tr><td>${n+1}</td><td><input type="number" step="0.1" value="${s.temp}"></td><td><input type="number" step="1" value="${s.hours}"></td><td><input type="number" step="1" value="${s.ramp_hours||0}"></td><td><button onclick="this.closest('tr').remove()">✕</button></td></tr>`).join('');
-  $('sensors').innerHTML=Object.entries(C.modbus.sensors).map(([n,s])=>`<tr data-n="${n}"><td>${n}</td>${['addr','func','reg','scale','offset'].map(k=>`<td><input data-s="${k}" type="number" step="any" value="${s[k]??0}"></td>`).join('')}</tr>`).join('');
+  $('sensors').innerHTML=Object.entries(C.modbus.sensors).map(([n,s])=>{
+    const core=n==='fermenter'||n==='chamber';
+    const on=core||s.enabled!==false;
+    return `<tr data-n="${n}"><td>${core?'':`<input data-s="enabled" type="checkbox"${on?' checked':''}>`}</td><td>${core?n:`<input data-s="label" value="${s.label||n}">`}</td>${['addr','func','reg','scale','offset'].map(k=>`<td><input data-s="${k}" type="number" step="any" value="${s[k]??0}"></td>`).join('')}</tr>`;
+  }).join('');
 }
 function applyPreset(){const v=val('preset');if(!v)return;const [f,r1,r2,sc]=v.split(',').map(Number);
-  [...$('sensors').rows].forEach((row,i)=>{const s=k=>row.querySelector(`[data-s=${k}]`);s('func').value=f;s('reg').value=i?r2:r1;s('scale').value=sc});
+  [...$('sensors').rows].forEach((row,i)=>{if(row.dataset.n!=='fermenter'&&row.dataset.n!=='chamber')return;const s=k=>row.querySelector(`[data-s=${k}]`);s('func').value=f;s('reg').value=i?r2:r1;s('scale').value=sc});
   toast('Preset applied. Press Save configuration')}
 function addStep(){$('steps').insertAdjacentHTML('beforeend',`<tr><td>+</td><td><input type="number" step="0.1" value="18"></td><td><input type="number" value="24"></td><td><input type="number" value="0"></td><td><button onclick="this.closest('tr').remove()">✕</button></td></tr>`)}
 async function saveCfg(){
   const p={};
   document.querySelectorAll('[data-k]').forEach(el=>{let v=el.type=='checkbox'?el.checked:el.value;if(el.type=='number')v=+v;put(p,el.dataset.k,v)});
   p.profile={steps:[...$('steps').rows].map(r=>{const i=r.querySelectorAll('input');return{temp:+i[0].value,hours:+i[1].value,ramp_hours:+i[2].value}})};
-  p.modbus.sensors={};[...$('sensors').rows].forEach(r=>{const s={};r.querySelectorAll('input').forEach(i=>s[i.dataset.s]=+i.value);p.modbus.sensors[r.dataset.n]=s});
+  p.modbus.sensors={};[...$('sensors').rows].forEach(r=>{
+    const s={};r.querySelectorAll('input').forEach(i=>{
+      if(i.dataset.s==='enabled')s.enabled=i.checked;
+      else if(i.dataset.s==='label')s.label=i.value;
+      else s[i.dataset.s]=+i.value;
+    });
+    if(r.dataset.n==='fermenter'||r.dataset.n==='chamber')s.enabled=true;
+    p.modbus.sensors[r.dataset.n]=s;
+  });
   if(p.dry_run===false&&C.dry_run&&!confirm('Enable relays? Both 240 V sockets should be empty or match the controller (both OFF).'))return;
   try{C=await api('/api/config',p);fillCfg();toast('Saved');refresh()}catch(e){}
 }
@@ -224,14 +239,14 @@ function draw(){
   const g=cv.getContext('2d');g.scale(dpr,dpr);g.clearRect(0,0,W,Hh);
   if(H.length<2){g.fillStyle='#a89888';g.fillText('collecting data (one point every 2 min)…',12,24);return}
   const L=38,R=W-48,T=8,B=Hh-22,t0=H[0].ts,t1=H.at(-1).ts;
-  const ts=H.flatMap(p=>[p.ferm,p.air,p.sp]).filter(v=>v!=null);let lo=Math.floor(Math.min(...ts)-1),hi=Math.ceil(Math.max(...ts)+1);
+  const ts=H.flatMap(p=>[p.ferm,p.air,p.sp,p.extra1,p.extra2]).filter(v=>v!=null);let lo=Math.floor(Math.min(...ts)-1),hi=Math.ceil(Math.max(...ts)+1);
   const X=t=>L+(t-t0)/(t1-t0||1)*(R-L),Y=v=>B-(v-lo)/(hi-lo)*(B-T);
   H.forEach((p,n)=>{if(n&&(p.cool||p.heat)){g.fillStyle=p.cool?'rgba(90,180,240,.18)':'rgba(240,100,60,.18)';g.fillRect(X(H[n-1].ts),T,X(p.ts)-X(H[n-1].ts)+0.5,B-T)}});
   g.strokeStyle='#3a312b';g.fillStyle='#a89888';g.font='11px system-ui';
   for(let v=lo;v<=hi;v+=Math.max(1,Math.round((hi-lo)/6))){g.beginPath();g.moveTo(L,Y(v));g.lineTo(R,Y(v));g.stroke();g.fillText(v+'°',4,Y(v)+4)}
   [0,.25,.5,.75,1].forEach(f=>{const t=t0+(t1-t0)*f;g.fillText(new Date(t*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}),X(t)-14,Hh-6)});
   const line=(k,c,dash,yf=Y)=>{g.strokeStyle=c;g.setLineDash(dash||[]);g.lineWidth=2;g.beginPath();let s=0;H.forEach(p=>{if(p[k]==null){s=0;return}s?g.lineTo(X(p.ts),yf(p[k])):g.moveTo(X(p.ts),yf(p[k]));s=1});g.stroke();g.setLineDash([])};
-  line('air','#bbb');line('sp','#6cc070',[6,4]);line('ferm','#f2a33a');
+  line('air','#bbb');line('sp','#6cc070',[6,4]);line('ferm','#f2a33a');line('extra1','#5ab4f0',[2,3]);
   const sg=H.map(p=>p.sg).filter(v=>v!=null);if(sg.length>1){const a=Math.min(...sg),b=Math.max(...sg),pad=(b-a)*.1||0.002;const Y2=v=>B-(v-(a-pad))/((b+pad)-(a-pad))*(B-T);line('sg','#c58cf0',null,Y2);g.fillStyle='#c58cf0';g.fillText(b.toFixed(3),R+4,Y2(b)+4);g.fillText(a.toFixed(3),R+4,Y2(a)+4)}
 }
 addEventListener('resize',draw);
