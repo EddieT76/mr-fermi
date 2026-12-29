@@ -13,6 +13,14 @@ comes from an **iSpindel / GravityMon** HTTP push. Parts: [`docs/parts.md`](docs
 
 **Version:** 0.2.6 · **License:** MIT
 
+## Screenshots
+
+Panel glass (720×720) and the config page on `:8080`:
+
+![Panel UI](docs/screenshots/panel-ui.png)
+
+![Web GUI](docs/screenshots/web-gui.png)
+
 ## Hardware
 
 | Piece | Role |
