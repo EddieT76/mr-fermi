@@ -109,6 +109,7 @@ class Panel:
         self.eth_mask_edit = ""
         self.eth_gw_edit = ""
         self.eth_mode_edit = "dhcp"
+        self.fg_edit = "0"
         self.rects = {}
         self.img = Image.new("RGB", (W, H), BG)
         self.draw = ImageDraw.Draw(self.img)
@@ -195,6 +196,7 @@ class Panel:
         self.rects["minus"] = (24, 392, 140, 476)
         self.rects["plus"] = (580, 392, 696, 476)
         self.rects["sp"] = (156, 392, 564, 476)
+        self.rects["fg"] = (360, 276, 696, 368)
         self.rects["cool"] = (24, 492, 348, 560)
         self.rects["heat"] = (372, 492, 696, 560)
         mw = (720 - 48 - 3 * 12) / 4
@@ -296,6 +298,8 @@ class Panel:
                     (st.get("ethernet") or {}).get("ip"),
                     (st.get("hold") or {}).get("reason"),
                     int((st.get("hold") or {}).get("remaining_s") or 0) // 60,
+                    st.get("fg_target"),
+                    bool(st.get("gravity_target")),
                     tuple(
                         (e.get("id"), e.get("label"), e.get("enabled"), e.get("temp"))
                         for e in (st.get("extras") or [])
@@ -387,6 +391,13 @@ class Panel:
         gtxt = "--" if g is None else f"{float(g):.3f}"
         d.text((24, 292), f"AIR  {air}°", font=self.f_btn, fill=ICE)
         d.text((380, 292), f"SG  {gtxt}", font=self.f_btn, fill=TEXT)
+        try:
+            fgt = float(st.get("fg_target") or 0)
+        except (TypeError, ValueError):
+            fgt = 0.0
+        fg_on = bool(st.get("gravity_target"))
+        fgtxt = "off" if fgt <= 0 else f"{fgt:.3f}"
+        d.text((380, 328), f"FG  {fgtxt}", font=self.f_h, fill=ORANGE if fg_on else (ACCENT if fgt > 0 else MUTED))
         it = isp.get("temperature")
         itxt = "--.-" if it is None else fmt_temp(it)
         try:
@@ -513,6 +524,17 @@ class Panel:
             self.http("POST", "/api/control", {"profile": "stop"})
             self.poll(force=True)
             return
+        if self.hit("fg", x, y):
+            try:
+                self.fg_edit = f"{float(st.get('fg_target') or 0):.3f}"
+            except (TypeError, ValueError):
+                self.fg_edit = "0"
+            if self.fg_edit.endswith("000"):
+                self.fg_edit = self.fg_edit[:-4] if "." in self.fg_edit else "0"
+            self.kbd_target = "fg"
+            self.page = "kbd"
+            self.dirty = True
+            return
         if self.hit("minus", x, y) or self.hit("plus", x, y):
             try:
                 sp = float(st.get("setpoint") or 18)
@@ -619,7 +641,7 @@ class Panel:
             shown = val if self.kbd_target != "psk" else ("*" * len(val))
             d.text((24, 100), (self.kbd_target or "type")[:18], font=self.f_sm, fill=MUTED)
             d.text((24, 140), (shown or "_")[-28:], font=self.f_h, fill=TEXT)
-            self._paint_keyboard(numeric=self.kbd_target in ("ip", "mask", "gw"))
+            self._paint_keyboard(numeric=self.kbd_target in ("ip", "mask", "gw", "fg"))
             return
         self.rrect(self.rects["back"], CARD, radius=14)
         self.text_c(self.rects["back"], "BACK", self.f_sm)
@@ -709,6 +731,7 @@ class Panel:
         return {
             "ssid": self.wifi_ssid_edit, "psk": self.wifi_psk_edit,
             "ip": self.eth_ip_edit, "mask": self.eth_mask_edit, "gw": self.eth_gw_edit,
+            "fg": self.fg_edit,
         }.get(t, "")
 
     def _kbd_set(self, val):
@@ -723,6 +746,8 @@ class Panel:
             self.eth_mask_edit = val
         elif t == "gw":
             self.eth_gw_edit = val
+        elif t == "fg":
+            self.fg_edit = val
 
     def on_info_tap(self, x, y):
         if self.page == "sure":
@@ -767,10 +792,19 @@ class Panel:
             return
         if self.page == "kbd":
             if self.hit("back", x, y):
+                if self.kbd_target == "fg":
+                    try:
+                        self.http("POST", "/api/control", {"fg_target": float(self.fg_edit or 0)})
+                    except (TypeError, ValueError):
+                        self.show_toast("bad gravity")
+                    self.page = "main"
+                    self.poll(force=True)
+                    self.dirty = True
+                    return
                 self.page = "wifi" if self.kbd_target in ("ssid", "psk") else "eth"
                 self.dirty = True
                 return
-            numeric = self.kbd_target in ("ip", "mask", "gw")
+            numeric = self.kbd_target in ("ip", "mask", "gw", "fg")
             for ch, x0, y0, x1, y1 in self._kbd_boxes(numeric):
                 if x0 <= x <= x1 and y0 <= y <= y1:
                     val = self._kbd_value()
