@@ -207,6 +207,7 @@ class Panel:
         self.rects["c_off"] = (380, 340, 640, 430)
         self.rects["c_cancel"] = (180, 450, 540, 530)
         self.rects["info"] = (300, 16, 360, 76)
+        self.rects["helpbtn"] = (244, 16, 292, 76)
         self.rects["back"] = (24, 16, 160, 76)
         self.rects["btn_wifi"] = (24, 400, 348, 478)
         self.rects["btn_eth"] = (372, 400, 696, 478)
@@ -352,6 +353,8 @@ class Panel:
         eth = st.get("ethernet") or {}
         self.draw_wifi(368, 12, bool(wifi.get("associated") or wifi.get("ip")))
         self.draw_eth(412, 12, bool(eth.get("up") or eth.get("ip")))
+        self.rrect(self.rects["helpbtn"], CARD2, radius=14)
+        self.text_c(self.rects["helpbtn"], "?", self.f_h)
         self.rrect(self.rects["info"], CARD2, radius=14)
         self.text_c(self.rects["info"], "i", self.f_h)
         running = bool((st.get("profile") or {}).get("running"))
@@ -509,6 +512,10 @@ class Panel:
                 self.dirty = True
             return
         st = self.ferm or {}
+        if self.hit("helpbtn", x, y):
+            self.page = "help"
+            self.dirty = True
+            return
         if self.hit("info", x, y):
             self.open_info()
             return
@@ -633,6 +640,31 @@ class Panel:
             dots = "●" * len(self.pin_buf) + "○" * max(0, 4 - len(self.pin_buf))
             d.text((24, 160), dots, font=self.f_h, fill=ACCENT)
             self._paint_numpad()
+            return
+        if self.page == "help":
+            self.rrect(self.rects["back"], CARD, radius=14)
+            self.text_c(self.rects["back"], "BACK", self.f_sm)
+            d.text((180, 28), "HELP", font=self.f_title, fill=TEXT)
+            y = 100
+            for para in (
+                "Beer fermentation chamber: fridge cools, heater warms, probe in the beer, probe in the air.",
+                "Beer mode holds wort at setpoint. Chamber mode holds air. Profile walks a temperature schedule. Off does nothing.",
+                "SG is hydrometer/iSpindel. Tap FG to set finishing gravity (0=off). Tap i for Wi-Fi, Ethernet, reset.",
+                "Not PID: hysteresis + compressor rest + coast. Never both outlets. Full setting help is on the web page ? buttons.",
+            ):
+                line, words = "", para.split()
+                for w in words:
+                    t = (line + " " + w).strip()
+                    bb = d.textbbox((0, 0), t, font=self.f_sm)
+                    if bb[2] - bb[0] > 660 and line:
+                        d.text((24, y), line, font=self.f_sm, fill=TEXT)
+                        y += 28
+                        line = w
+                    else:
+                        line = t
+                if line:
+                    d.text((24, y), line, font=self.f_sm, fill=TEXT)
+                    y += 40
             return
         if self.page == "kbd":
             self.rrect(self.rects["back"], CARD, radius=14)
@@ -817,7 +849,7 @@ class Panel:
                     return
             return
         if self.hit("back", x, y):
-            self.page = "main" if self.page == "info" else "info"
+            self.page = "main" if self.page in ("info", "help") else "info"
             self.dirty = True
             return
         if self.page == "wifi":

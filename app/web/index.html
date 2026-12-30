@@ -27,6 +27,15 @@ summary{cursor:pointer;font-weight:600}.outlet{display:flex;justify-content:spac
 canvas{width:100%;height:260px;display:block}.alarm{color:var(--bad)}.ev{font-size:13px;color:var(--mut);font-family:ui-monospace,monospace}
 table{width:100%;border-collapse:collapse}td,th{padding:4px;text-align:left;font-size:14px}#toast{position:fixed;bottom:16px;right:16px;padding:10px 14px;border-radius:9px;background:var(--amber);color:#000;display:none}
 .banner{background:#4a3410;border:1px solid var(--amber);padding:8px 12px;border-radius:9px;margin-bottom:12px}
+.hbtn{width:26px;height:26px;padding:0;border-radius:99px;font-weight:700;font-size:14px;line-height:24px;flex:none}
+summary{display:flex;align-items:center;gap:8px}
+#help{display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:40;align-items:flex-start;justify-content:center;padding:24px 12px;overflow:auto}
+#help .box{background:var(--card);border:1px solid var(--line);border-radius:14px;max-width:640px;width:100%;padding:18px 20px;margin:auto}
+#help h3{margin:0 0 10px;font-size:18px}
+#help .box p{margin:0 0 10px;color:var(--fg)}
+#help .box ul{margin:0 0 10px;padding-left:1.2em;color:var(--fg)}
+#help .box li{margin:0 0 6px}
+#help .box .lbl{margin-top:8px}
 </style>
 </head>
 <body>
@@ -37,20 +46,22 @@ table{width:100%;border-collapse:collapse}td,th{padding:4px;text-align:left;font
   <span id="mqtt" class="pill"></span>
   <span id="wifi" class="pill"></span>
   <span id="eth" class="pill"></span>
-  <span style="flex:1"></span><span class="lbl" id="upd"></span>
+  <span style="flex:1"></span>
+  <button class="hbtn" onclick="help('overview')" title="What is this?">?</button>
+  <span class="lbl" id="upd"></span>
 </header>
 <main>
   <div id="dryrun" class="banner" style="display:none">⚠️ <b>Dry run</b>: relays are NOT being driven. Turn it off under Relays once the plug-in box wiring is checked.</div>
   <div id="hold" class="banner" style="display:none"></div>
   <div class="grid">
-    <div class="card"><div class="lbl" id="fermlbl">Fermenter probe</div><div class="big" id="ferm">–</div><div class="lbl" id="fermsub"></div></div>
-    <div class="card"><div class="lbl">Chamber air</div><div class="big" id="air">–</div></div>
+    <div class="card"><div class="lbl" id="fermlbl">Fermenter probe <button class="hbtn" onclick="help('probe')">?</button></div><div class="big" id="ferm">–</div><div class="lbl" id="fermsub"></div></div>
+    <div class="card"><div class="lbl">Chamber air <button class="hbtn" onclick="help('air')">?</button></div><div class="big" id="air">–</div></div>
     <span id="extraCards"></span>
-    <div class="card"><div class="lbl">Target</div><div class="big" id="target">–</div><div class="lbl" id="prof"></div></div>
-    <div class="card"><div class="lbl">Gravity <span id="ispname"></span></div><div class="big" id="sg">–</div><div class="lbl" id="ispinfo"></div></div>
+    <div class="card"><div class="lbl">Target <button class="hbtn" onclick="help('target')">?</button></div><div class="big" id="target">–</div><div class="lbl" id="prof"></div></div>
+    <div class="card"><div class="lbl">Gravity <span id="ispname"></span> <button class="hbtn" onclick="help('gravity')">?</button></div><div class="big" id="sg">–</div><div class="lbl" id="ispinfo"></div></div>
   </div>
 
-  <h2>Control</h2>
+  <h2>Control <button class="hbtn" onclick="help('control')">?</button></h2>
   <div class="grid">
     <div class="card">
       <label>Mode<select id="c_mode">
@@ -69,20 +80,20 @@ table{width:100%;border-collapse:collapse}td,th{padding:4px;text-align:left;font
         <span class="row"><button class="man" onclick="manual('fridge',true)">On</button><button class="man" onclick="manual('fridge',false)">Off</button></span></div>
       <div class="outlet" style="margin-top:10px"><span><span id="d_heater" class="dot hot"></span><b>Heater</b> <span class="lbl" id="t_heater"></span></span>
         <span class="row"><button class="man" onclick="manual('heater',true)">On</button><button class="man" onclick="manual('heater',false)">Off</button></span></div>
-      <div class="lbl" style="margin-top:10px">Resync: if the STI-PC LED disagrees, tell the controller what the outlet <i>really</i> is (no pulse):</div>
+      <div class="lbl" style="margin-top:10px">Resync: if the plug-in box disagrees, tell the controller what the outlet <i>really</i> is (no pulse): <button class="hbtn" onclick="help('outlets')">?</button></div>
       <div class="row" style="margin-top:6px"><button onclick="resync('fridge',true)">Fridge is ON</button><button onclick="resync('fridge',false)">Fridge is OFF</button>
         <button onclick="resync('heater',true)">Heater is ON</button><button onclick="resync('heater',false)">Heater is OFF</button></div>
     </div>
-    <div class="card"><div class="lbl">Alarms</div><div id="alarms">none</div><button style="margin-top:8px" onclick="api('/api/alarms/clear',{}).then(j=>{S=j;render()})">Clear latched alarms</button></div>
+    <div class="card"><div class="lbl">Alarms <button class="hbtn" onclick="help('alarms')">?</button></div><div id="alarms">none</div><button style="margin-top:8px" onclick="api('/api/alarms/clear',{}).then(j=>{S=j;render()})">Clear latched alarms</button></div>
   </div>
 
-  <h2>History <select id="hrs" style="width:auto" onchange="loadHist()"><option value="6">6 h</option><option value="24" selected>24 h</option><option value="72">3 d</option><option value="168">7 d</option></select></h2>
+  <h2>History <button class="hbtn" onclick="help('history')">?</button> <select id="hrs" style="width:auto" onchange="loadHist()"><option value="6">6 h</option><option value="24" selected>24 h</option><option value="72">3 d</option><option value="168">7 d</option></select></h2>
   <div class="card"><canvas id="chart"></canvas>
     <div class="lbl"><span style="color:var(--amber)">■</span> fermenter <span style="color:#bbb">■</span> air <span style="color:var(--ok)">- -</span> target <span style="color:#c58cf0">■</span> gravity (right) · bars: <span style="color:var(--cold)">cooling</span> / <span style="color:var(--hot)">heating</span></div></div>
 
-  <h2>Configuration</h2>
+  <h2>Configuration <button class="hbtn" onclick="help('overview')">?</button></h2>
   <form id="cfg" onsubmit="return false">
-  <details open><summary>Batch &amp; control</summary><div class="fields">
+  <details open><summary><span>Batch &amp; control</span> <button type="button" class="hbtn" onclick="event.preventDefault();event.stopPropagation();help('batch')">?</button></summary><div class="fields">
     <label>Batch name<input data-k="batch_name"></label>
     <label>Hysteresis °C (cool start)<input data-k="hysteresis" type="number" step="0.05"></label>
     <label>Heat hysteresis °C<input data-k="hysteresis_heat" type="number" step="0.05"></label>
@@ -95,7 +106,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:4px;text-align:left;font
     <label>Heat runaway °C<input data-k="heat_runaway_c" type="number" step="0.5"></label>
     <label>Heat runaway over SP °C<input data-k="heat_runaway_over_sp" type="number" step="0.5"></label>
   </div></details>
-  <details><summary>Timing &amp; safety</summary><div class="fields">
+  <details><summary><span>Timing &amp; safety</span> <button type="button" class="hbtn" onclick="event.preventDefault();event.stopPropagation();help('timing')">?</button></summary><div class="fields">
     <label>Compressor min off (s)<input data-k="comp_min_off_s" type="number"></label>
     <label>Compressor min on (s)<input data-k="comp_min_on_s" type="number"></label>
     <label>Heater min off (s)<input data-k="heat_min_off_s" type="number"></label>
@@ -105,12 +116,12 @@ table{width:100%;border-collapse:collapse}td,th{padding:4px;text-align:left;font
     <label>Trend min Δ °C<input data-k="trend_min_delta" type="number" step="0.1"></label>
     <label><input data-k="auto_resync" type="checkbox"> Auto-resync on runaway</label>
   </div></details>
-  <details><summary>Profile</summary>
+  <details><summary><span>Profile</span> <button type="button" class="hbtn" onclick="event.preventDefault();event.stopPropagation();help('profile')">?</button></summary>
     <div class="lbl">A profile is a timed temperature schedule. With mode set to <b>Profile</b> (or tap Start), Mr. Fermi walks each step: ramp-in hours, then hold at that °C. It does not control gravity — it only changes the setpoint over time. START/STOP on the glass is the same clock. Finishing-gravity alarm is under Control.</div>
     <table><thead><tr><th>#</th><th>Temp °C</th><th>Hold h</th><th>Ramp-in h</th><th></th></tr></thead><tbody id="steps"></tbody></table>
     <div class="row" style="margin-top:8px"><button onclick="addStep()">+ step</button><button onclick="ctl({profile:'start'})">Start profile now</button><button onclick="ctl({profile:'stop'})">Stop profile</button></div>
   </details>
-  <details><summary>Sensors (Modbus RTU)</summary><div class="fields">
+  <details><summary><span>Sensors (Modbus RTU)</span> <button type="button" class="hbtn" onclick="event.preventDefault();event.stopPropagation();help('sensors')">?</button></summary><div class="fields">
     <label>Port<input data-k="modbus.port"></label><label>Baud<input data-k="modbus.baud" type="number"></label>
     <label>Poll (s)<input data-k="modbus.poll_s" type="number" step="0.5"></label>
     <label>Preset<select id="preset" onchange="applyPreset()">
@@ -125,7 +136,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:4px;text-align:left;font
   </div>
   <div class="lbl">Fermenter = CH1, chamber air = CH2. Extra 1/2 are custom (default extra1 = outside on CH3 / reg 2). Offset: ice bath = 0.0 °C. PTDNC04 4-ch uses reg 0–3 on addr 1; a second module uses addr 2.</div>
   <table><thead><tr><th>On</th><th>Name</th><th>Addr</th><th>Func</th><th>Reg</th><th>Scale</th><th>Offset °C</th></tr></thead><tbody id="sensors"></tbody></table></details>
-  <details><summary>Relays (plug-in 240 V box)</summary><div class="fields">
+  <details><summary><span>Relays (plug-in 240 V box)</span> <button type="button" class="hbtn" onclick="event.preventDefault();event.stopPropagation();help('relays')">?</button></summary><div class="fields">
     <label><input data-k="dry_run" type="checkbox"> Dry run (don't drive relays)</label>
     <label>Drive<select data-k="relays.drive"><option value="pulse">Pulse (latching click)</option><option value="hold">Hold (triggered plug-in)</option></select></label>
     <label>Fridge GPIO<input data-k="relays.fridge_gpio" type="number"></label>
@@ -135,7 +146,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:4px;text-align:left;font
     <label><input data-k="relays.active_high" type="checkbox"> Active high</label>
   </div>
   <div class="lbl">Use <b>Hold</b> for a DIY plug-in box (socket stays on while the trigger is closed). Use <b>Pulse</b> only for a latching/impulse box. GPIO changes apply after a service restart.</div></details>
-  <details><summary>iSpindel</summary><div class="fields">
+  <details><summary><span>iSpindel</span> <button type="button" class="hbtn" onclick="event.preventDefault();event.stopPropagation();help('ispindel')">?</button></summary><div class="fields">
     <label>Name (blank = any)<input data-k="ispindel.name"></label>
     <label>Gravity unit<select data-k="ispindel.gravity_unit"><option>SG</option><option>P</option></select></label>
     <label><input data-k="ispindel.temp_backup" type="checkbox"> Use iSpindel temp if probe fails</label>
@@ -145,37 +156,152 @@ table{width:100%;border-collapse:collapse}td,th{padding:4px;text-align:left;font
     <label>Stable for (h)<input data-k="ispindel.fg_stable_hours" type="number"></label>
     <label>Stable Δ SG<input data-k="ispindel.fg_stable_delta" type="number" step="0.0005"></label>
   </div><div class="lbl">iSpindel: MQTT to the broker below, or HTTP → this panel, path <code>/ispindel</code>, port 8080.</div></details>
-  <details><summary>MQTT / Home Assistant</summary><div class="fields">
+  <details><summary><span>MQTT / Home Assistant</span> <button type="button" class="hbtn" onclick="event.preventDefault();event.stopPropagation();help('mqtt')">?</button></summary><div class="fields">
     <label><input data-k="mqtt.enabled" type="checkbox"> Enabled</label>
     <label>Host<input data-k="mqtt.host"></label><label>Port<input data-k="mqtt.port" type="number"></label>
     <label>User<input data-k="mqtt.user"></label><label>Password<input data-k="mqtt.password" type="password"></label>
     <label>Base topic<input data-k="mqtt.base"></label><label>iSpindel topic<input data-k="mqtt.ispindel_topic"></label>
     <label><input data-k="mqtt.discovery" type="checkbox"> HA discovery</label>
   </div></details>
-  <details><summary>WiFi (2.4 GHz)</summary><div class="fields">
+  <details><summary><span>WiFi (2.4 GHz)</span> <button type="button" class="hbtn" onclick="event.preventDefault();event.stopPropagation();help('wifi')">?</button></summary><div class="fields">
     <label><input data-k="wifi.enabled" type="checkbox"> Enable wlan0</label>
     <label>SSID<input data-k="wifi.ssid" placeholder="your 2.4 GHz network"></label>
     <label>Password<input data-k="wifi.password" type="password" autocomplete="new-password"></label>
   </div><div class="lbl">Type the password here — not in chat. Keep Ethernet plugged in, Save, then wait for the WiFi pill to show an IP. 5 GHz will not work on this panel.</div></details>
-  <details><summary>Ethernet</summary><div class="fields">
+  <details><summary><span>Ethernet</span> <button type="button" class="hbtn" onclick="event.preventDefault();event.stopPropagation();help('ethernet')">?</button></summary><div class="fields">
     <label>Mode<select data-k="ethernet.mode"><option value="dhcp">DHCP</option><option value="static">Static</option></select></label>
     <label>Address<input data-k="ethernet.address" placeholder="10.100.10.128"></label>
     <label>Netmask<input data-k="ethernet.netmask" placeholder="255.255.255.0"></label>
     <label>Gateway<input data-k="ethernet.gateway" placeholder="10.100.10.1"></label>
   </div><div class="lbl">DHCP or a static IPv4. Link-local 169.254.x.x still shows on the panel if that is all the interface has. Saving never takes eth0 down.</div></details>
-  <details><summary>Web</summary><div class="fields">
+  <details><summary><span>Web</span> <button type="button" class="hbtn" onclick="event.preventDefault();event.stopPropagation();help('web')">?</button></summary><div class="fields">
     <label>Web password (blank = none)<input data-k="web.password" type="password"></label>
   </div></details>
   <div class="row"><button class="pri" onclick="saveCfg()">Save configuration</button><span class="lbl" id="logs"></span></div>
   </form>
 
-  <h2>Events</h2><div class="card" id="events"></div>
+  <h2>Events <button class="hbtn" onclick="help('events')">?</button></h2><div class="card" id="events"></div>
 </main>
+<div id="help" onclick="if(event.target===this)helpClose()"><div class="box">
+  <div class="row" style="justify-content:space-between;margin-bottom:8px"><h3 id="helpT"></h3><button class="hbtn" onclick="helpClose()">✕</button></div>
+  <div id="helpB"></div>
+</div></div>
 <div id="toast"></div>
 <script>
 const $=id=>document.getElementById(id), val=id=>$(id).value;
 let S={}, C={}, H=[];
 const f1=v=>v==null?'–':(+v).toFixed(1)+'°';
+const HELP={
+overview:{t:'Mr. Fermi — fermentation chamber',b:`<p>This is a <b>beer fermentation chamber controller</b>: a fridge (cool) plus a heater (heat) around a fermenter, with a probe in the beer and one in the chamber air. That is the same job as BrewPi / Inkbird dual-stage / a glycol glycol-chiller’s temp loop — keep the <i>wort</i> at a chosen °C while yeast work.</p>
+<ul>
+<li>Not a mash tun, kettle, or kegerator beer-line chiller.</li>
+<li>Not PID. It is bang-bang with hysteresis, compressor rest, coast, and learned overshoot — normal for a fridge compressor.</li>
+<li>Gravity (iSpindel) is monitoring, not temperature control. A profile only changes setpoint over time.</li>
+<li>The panel keeps running if Home Assistant is down. MQTT is optional.</li>
+</ul>
+<p class="lbl">Tap <b>?</b> on each section for that setting. Header pills: status, mode, MQTT, Wi-Fi IP, Ethernet IP.</p>`},
+probe:{t:'Fermenter probe',b:`<p>Thermowell / PT100 in the beer (CH1). In <b>Beer</b> and <b>Profile</b> this is what the fridge and heater chase (unless you blend iSpindel temp).</p>
+<ul><li>Ice-bath Offset so 0.0 °C is true ice — never use Offset to make beer match air.</li>
+<li>Open/short probes read ~−50 °C and alarm.</li></ul>`},
+air:{t:'Chamber air',b:`<p>PT100 in the fridge air (CH2). Used in <b>Chamber</b> mode, and in beer mode as a guard so the air cannot go wildly colder or hotter than the beer.</p>
+<ul><li>Air band, air min, air max live under Batch &amp; control.</li>
+<li>The water-test fridge stop at ~12 °C was air guard (setpoint 20 ± 8).</li></ul>`},
+target:{t:'Target',b:`<p>Effective setpoint the loop is aiming at right now. In Beer/Chamber/Off it is the number you Set. In Profile it is the current step (with ramp).</p>`},
+gravity:{t:'Gravity',b:`<p>Last hydrometer / iSpindel / GravityMon reading. Yeast eat sugar → SG falls. This does not turn the fridge on; it is how you see attenuation.</p>
+<ul><li>Stale after a daemon restart until the next POST (often 15 min sleep).</li>
+<li>Finishing-gravity alarm is under Control, not here.</li></ul>`},
+control:{t:'Control',b:`<p><b>Mode</b></p>
+<ul>
+<li><b>Off</b> — no cooling or heating.</li>
+<li><b>Beer</b> — control the fermenter probe (the beer). Use this for fermentation.</li>
+<li><b>Chamber</b> — control air only (empty box / crash the fridge).</li>
+<li><b>Profile</b> — Beer control, but setpoint walks the temperature schedule.</li>
+<li><b>Manual</b> — On/Off buttons on Fridge/Heater; interlocks still apply.</li>
+</ul>
+<p><b>Setpoint</b> — beer temperature you want (°C). Ale often 18–20, lager 8–12, cold crash ~2.</p>
+<p><b>Finishing gravity</b> — when live SG falls to this (e.g. 1.012), latch an alarm that shows the current gravity. <b>0 = off</b>. Same as MQTT <code>fermenter/alarm/gravity_target</code>.</p>
+<p><b>Learned overshoot</b> — after each cool/heat stop it watches the beer and stops a bit earlier next time. Not PID.</p>`},
+outlets:{t:'Fridge / heater / resync',b:`<p>Fridge cools the chamber; heater warms it. Never both. Relays only pulse or hold extra-low-voltage triggers — they do not switch 240 V on the panel.</p>
+<ul>
+<li><b>On/Off</b> in Manual mode only.</li>
+<li><b>Resync</b> tells the software the real socket state without clicking. Use it when the box and the dots disagree (especially after Pulse on a latching box).</li>
+<li>A long wait after heat before cool is the 10 min changeover, shown on the hold banner.</li>
+</ul>`},
+alarms:{t:'Alarms',b:`<p>Latched problems you must see: probe fail, stuck fridge/heater, no effect, heat runaway, gravity at target, fermentation stable.</p>
+<ul>
+<li><b>Heat runaway</b> — wort or air ≥ 38 °C (or wort well above setpoint): heater forced off until you Clear.</li>
+<li><b>Gravity at target</b> — SG has fallen to Finishing gravity.</li>
+<li>Clear latched alarms only after you understand why they fired.</li>
+</ul>`},
+history:{t:'History',b:`<p>CSV samples of beer, air, target, gravity, and when cool/heat were on. Used to seed learned overshoot on boot. Pick 6 h–7 d. Purple is gravity on the right axis.</p>`},
+batch:{t:'Batch &amp; control',b:`<ul>
+<li><b>Batch name</b> — label on the glass and web header.</li>
+<li><b>Hysteresis</b> — start cooling when beer &gt; setpoint + this (default 0.3 °C).</li>
+<li><b>Heat hysteresis</b> — start heating when beer &lt; setpoint − this (default 0.2 °C). Tighter because a heater is cheap to cycle; a compressor is not.</li>
+<li><b>Cool / heat coast</b> — stop early if the beer is already heading toward setpoint (8 min cool, 2.5 min heat look-ahead).</li>
+<li><b>Learn window</b> — after a stop, watch extra drop/rise this long (20 min) and use the median next time.</li>
+<li><b>Air band</b> — in beer mode, chamber air stays within setpoint ± this (default 8 °C) so you do not freeze or cook the beer from the outside.</li>
+<li><b>Air min / max</b> — hard clamps (0.5–32 °C).</li>
+<li><b>Heat runaway °C</b> — latch + kill heater if wort or air reach this (38).</li>
+<li><b>Heat runaway over SP</b> — or wort ≥ setpoint + this (8).</li>
+</ul>`},
+timing:{t:'Timing &amp; safety',b:`<ul>
+<li><b>Compressor min off</b> — rest before the fridge can start again (5 min). Protects the compressor.</li>
+<li><b>Compressor min on</b> — once on, stay on at least this long (3 min).</li>
+<li><b>Heater min off</b> — pause between heat cycles.</li>
+<li><b>Cool↔heat changeover</b> — 10 min wait when switching from heat to cool or the reverse, so you do not fight the box.</li>
+<li><b>Sensor timeout</b> — no Modbus reply → alarm, stop driving that loop.</li>
+<li><b>Trend check / min Δ</b> — after an outlet turns on, air must move this much or you get fridge/heater_no_effect (stuck relay or empty socket).</li>
+<li><b>Auto-resync on runaway</b> — one corrective pulse if air proves the software state is wrong, then stay disarmed.</li>
+</ul>`},
+profile:{t:'Profile',b:`<p>A timed <b>temperature</b> program only — like a lager schedule: hold 10 °C, ramp to 18 °C for a diacetyl rest, then crash to 2 °C. It does not read gravity or dump hops.</p>
+<ul>
+<li><b>Temp °C</b> — setpoint for that step.</li>
+<li><b>Hold h</b> — hours at that temp after the ramp.</li>
+<li><b>Ramp-in h</b> — hours to ease from the previous step (0 = jump).</li>
+<li>Start/Stop here or START/STOP on the glass. Mode becomes Profile.</li>
+<li>Finishing gravity is under Control, not in the profile table.</li>
+</ul>`},
+sensors:{t:'Sensors (Modbus RTU)',b:`<p>PT100s on RS-485. Fermenter = CH1, chamber air = CH2. Extra 1/2 are optional (outside air, etc.). Untick an extra until that probe is wired or it will alarm ~−50 °C.</p>
+<ul>
+<li><b>Port / baud / poll</b> — panel default <code>/dev/ttyS4</code>, 9600, every 5 s.</li>
+<li><b>Preset</b> — fills function/register/scale for common modules. PTDNC04 is func 3, reg 0/1, ×0.1.</li>
+<li><b>Offset</b> — ice bath: Offset = 0 − displayed. Do not copy CH1 onto CH2.</li>
+<li><b>Valid min/max</b> — reject open/short (module −500.0).</li>
+</ul>`},
+relays:{t:'Relays (plug-in 240 V box)',b:`<p>The panel only drives extra-low-voltage triggers. Mains stay inside a plug-in RCM box (AU sockets already terminated).</p>
+<ul>
+<li><b>Dry run</b> — log only, no GPIO. Leave on until wiring is trusted.</li>
+<li><b>Hold</b> — gpio stays on while the socket should be on (triggered box).</li>
+<li><b>Pulse</b> — ~250 ms click for a latching/impulse box. Wrong drive = “relays not turning”.</li>
+<li>GPIO 32 fridge / 33 heater. Changes need a service restart. Do not put 240 V on COM/NO.</li>
+</ul>`},
+ispindel:{t:'iSpindel / GravityMon',b:`<p>Floating hydrometer in the beer. HTTP POST to <code>/ispindel</code> on port 8080, or MQTT on the topic below.</p>
+<ul>
+<li><b>Name</b> — blank accepts the first device.</li>
+<li><b>Gravity unit</b> — SG or Plato. Finishing gravity uses the same unit.</li>
+<li><b>Temp backup</b> — if the beer PT100 dies, use the tube temp.</li>
+<li><b>Temp blend</b> — average probe + iSpindel in beer/profile (turn off while calibrating).</li>
+<li><b>Temp offset</b> — align tube to thermowell; do not also enable GravityMon temp-correction or you double-correct.</li>
+<li><b>Max age</b> — reading older than this is stale.</li>
+<li><b>Stable for / Δ SG</b> — “fermentation looks complete” when gravity has not moved this much for this many hours (separate from finishing-gravity alarm).</li>
+</ul>`},
+mqtt:{t:'MQTT / Home Assistant',b:`<p>Optional. The chamber still controls if HA is down. Type the password here, not in chat.</p>
+<ul>
+<li><b>Base topic</b> — default <code>fermenter</code>. State JSON on <code>fermenter/state</code>.</li>
+<li><b>Alarms</b> — <code>fermenter/alarm/heat_runaway</code> and <code>fermenter/alarm/gravity_target</code> (ON/OFF, retained).</li>
+<li><b>HA discovery</b> — creates sensors, setpoint, binary sensors (heat runaway, gravity at target, fermentation complete).</li>
+<li><b>iSpindel topic</b> — if GravityMon publishes MQTT instead of HTTP.</li>
+</ul>`},
+wifi:{t:'Wi-Fi (2.4 GHz)',b:`<p>This panel is 2.4 GHz only. Type the password here (or on the glass Info page). Keep Ethernet plugged in until the Wi-Fi pill shows an IP, then you can unplug.</p>
+<ul><li>SSID + password Save writes wpa_supplicant and runs DHCP on wlan0.</li>
+<li>5 GHz will not associate.</li></ul>`},
+ethernet:{t:'Ethernet',b:`<p><b>DHCP</b> (default) or <b>Static</b> address/mask/gateway. Saving never takes the cable down. If the only address is 169.254.x.x, that is link-local — still shown so you can find the box.</p>`},
+web:{t:'Web',b:`<p>Optional password for this page. Blank = open on your LAN. Port 8080.</p>`},
+events:{t:'Events',b:`<p>Short log: starts, waits (“heat → cool wait — N min left”), alarms, Wi-Fi, factory/software reset. Newest first. Not the CSV history file.</p>`}
+};
+function help(id){const h=HELP[id];if(!h)return;$('helpT').innerHTML=h.t;$('helpB').innerHTML=h.b;$('help').style.display='flex'}
+function helpClose(){$('help').style.display='none'}
 function toast(m,bad){const t=$('toast');t.textContent=m;t.style.background=bad?'var(--bad)':'var(--amber)';t.style.display='block';clearTimeout(t._h);t._h=setTimeout(()=>t.style.display='none',3500)}
 async function api(path,body){const r=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});const j=await r.json();if(!r.ok){toast(j.error||r.statusText,1);throw j}return j}
 const ago=ts=>{if(!ts)return '';const s=Date.now()/1000-ts;return s<120?`${s|0}s`:s<7200?`${s/60|0}m`:`${s/3600|0}h`};
@@ -194,7 +320,7 @@ function render(){
   else $('hold').style.display='none';
   $('ferm').textContent=f1(S.fermenter_temp);
   const src=S.control_source||'probe';
-  $('fermlbl').textContent=src==='average'?'Measuring (average)':src==='ispindel'?'Measuring (iSpindel)':'Fermenter probe';
+  $('fermlbl').innerHTML=(src==='average'?'Measuring (average)':src==='ispindel'?'Measuring (iSpindel)':'Fermenter probe')+" <button class=\"hbtn\" onclick=\"help('probe')\">?</button>";
   $('fermsub').textContent=src==='average'?`probe ${f1(S.fermenter_temp)} · iSpindel ${S.ispindel&&S.ispindel.temperature!=null?(+S.ispindel.temperature).toFixed(1)+'°':'–'} → ${f1(S.control_temp)}`:src==='ispindel'?'probe down — using iSpindel':'';
   if(src==='average')$('ferm').textContent=f1(S.control_temp);
   $('air').textContent=f1(S.chamber_temp);$('target').textContent=f1(S.effective_setpoint);
