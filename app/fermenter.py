@@ -39,7 +39,7 @@ try:
 except Exception:  # pragma: no cover
     mqtt = None
 
-VERSION = "0.2.11"
+VERSION = "0.2.12"
 FACTORY_PIN = "1988"
 PROJECT_URL = "https://github.com/JoeSerity/mr-fermi-temperature-fermentation-chamber-controller"
 log = logging.getLogger("fermenter")
@@ -48,6 +48,7 @@ DEFAULTS = {
     "batch_name": "",
     "mode": "off",              # off | beer | chamber | profile | manual
     "setpoint": 18.0,           # °C
+    "fg_target": 0.0,           # finishing SG (or °P); 0 = gravity alarm off
     "hysteresis": 0.3,          # start cooling > sp+h, heating < sp-h_heat
     "hysteresis_heat": 0.2,     # tighter heat start (heater cycles cheaply)
     "coast_s": 480,             # stop cool when wort is predicted at SP this far ahead
@@ -102,7 +103,6 @@ DEFAULTS = {
     },
     "profile": {
         "start": None,   # epoch seconds when the profile was started
-        "fg_target": 0.0,  # SG (or °P) to alarm when gravity falls to this; 0 = off
         "steps": [
             {"temp": 18.0, "hours": 96, "ramp_hours": 0},
             {"temp": 21.0, "hours": 48, "ramp_hours": 24},
@@ -510,8 +510,8 @@ class Controller:
         return max(pts) - min(pts) <= delta
 
     def check_fg_target(self):
-        """Latch when live gravity has fallen to the profile finishing SG."""
-        tgt = float((self.cfg.c.get("profile") or {}).get("fg_target") or 0)
+        """Latch when live gravity has fallen to the finishing SG (Control)."""
+        tgt = float(self.cfg.c.get("fg_target") or (self.cfg.c.get("profile") or {}).get("fg_target") or 0)
         if tgt <= 0:
             return
         g = self.ispindel.get("gravity")
@@ -1207,7 +1207,6 @@ class Controller:
             "gravity_unit": c["ispindel"]["gravity_unit"],
             "profile": {"running": bool(c["profile"].get("start")), "step": step,
                         "target": round(t, 2) if t is not None else None,
-                        "fg_target": float(c["profile"].get("fg_target") or 0),
                         "start": c["profile"].get("start")},
             "alarms": self.alarms, "events": list(self.events)[:20],
             "mqtt_connected": bool(self.mqtt and self.mqtt.connected),
@@ -1229,6 +1228,7 @@ class Controller:
             },
             "heat_runaway": "heat_runaway" in self.alarms,
             "gravity_target": "gravity_target" in self.alarms,
+            "fg_target": float(c.get("fg_target") or (c.get("profile") or {}).get("fg_target") or 0),
         }
         for e in extras:
             snap[f"{e['id']}_temp"] = e["temp"] if e.get("enabled") else None
@@ -1482,6 +1482,8 @@ def make_app(ctrl: Controller):
             d = await request.json()
             if "setpoint" in d:
                 ctrl.cfg.update({"setpoint": float(d["setpoint"])})
+            if "fg_target" in d:
+                ctrl.cfg.update({"fg_target": float(d["fg_target"])})
             if "mode" in d:
                 set_mode(ctrl, d["mode"])
             if d.get("profile") == "start":

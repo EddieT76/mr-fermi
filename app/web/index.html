@@ -59,6 +59,9 @@ table{width:100%;border-collapse:collapse}td,th{padding:4px;text-align:left;font
         <option value="manual">Manual</option></select></label>
       <label>Setpoint °C</label>
       <div class="row"><button onclick="nudge(-0.5)">−</button><input id="c_sp" type="number" step="0.1" style="width:90px"><button onclick="nudge(0.5)">+</button><button class="pri" onclick="ctl({setpoint:+val('c_sp')})">Set</button></div>
+      <label>Finishing gravity (0 = off)</label>
+      <div class="row"><input id="c_fg" type="number" step="0.001" style="width:90px"><button class="pri" onclick="ctl({fg_target:+val('c_fg')})">Set</button></div>
+      <div class="lbl" id="profG" style="margin-top:6px">gravity —</div>
       <div class="lbl" id="learn" style="margin-top:8px"></div>
     </div>
     <div class="card">
@@ -103,12 +106,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:4px;text-align:left;font
     <label><input data-k="auto_resync" type="checkbox"> Auto-resync on runaway</label>
   </div></details>
   <details><summary>Profile</summary>
-    <div class="lbl">A profile is a timed temperature schedule. With mode set to <b>Profile</b> (or tap Start), Mr. Fermi walks each step: ramp-in hours, then hold at that °C. It does not control gravity — it only changes the setpoint over time. START/STOP on the glass is the same clock.</div>
-    <div class="fields">
-      <label>Finishing gravity (0 = off)<input data-k="profile.fg_target" type="number" step="0.001"></label>
-    </div>
-    <div class="lbl">When the hydrometer/iSpindel falls to this SG (or °P), you get a latched alarm that includes the live gravity. MQTT <code>fermenter/alarm/gravity_target</code> and HA <b>Gravity at target</b>. Clear alarms to dismiss.</div>
-    <div class="row" style="margin-top:6px"><span class="lbl" id="profG">gravity —</span></div>
+    <div class="lbl">A profile is a timed temperature schedule. With mode set to <b>Profile</b> (or tap Start), Mr. Fermi walks each step: ramp-in hours, then hold at that °C. It does not control gravity — it only changes the setpoint over time. START/STOP on the glass is the same clock. Finishing-gravity alarm is under Control.</div>
     <table><thead><tr><th>#</th><th>Temp °C</th><th>Hold h</th><th>Ramp-in h</th><th></th></tr></thead><tbody id="steps"></tbody></table>
     <div class="row" style="margin-top:8px"><button onclick="addStep()">+ step</button><button onclick="ctl({profile:'start'})">Start profile now</button><button onclick="ctl({profile:'stop'})">Stop profile</button></div>
   </details>
@@ -206,7 +204,7 @@ function render(){
   $('learn').textContent=(L.cool_n||L.heat_n)?`learned overshoot  cool ${L.cool_overshoot||0}° (n=${L.cool_n||0})  heat ${L.heat_overshoot||0}° (n=${L.heat_n||0})`:'learned overshoot: waiting for cycles';
   const i=S.ispindel||{};$('ispname').textContent=i.name?'· '+i.name:'';
   $('sg').textContent=i.gravity==null?'–':(S.gravity_unit=='SG'?(+i.gravity).toFixed(3):(+i.gravity).toFixed(1)+'°P');
-  const tgt=S.profile&&S.profile.fg_target||0;
+  const tgt=S.fg_target||0;
   const live=i.gravity==null?'no hydrometer yet':(S.gravity_unit=='SG'?(+i.gravity).toFixed(3):(+i.gravity).toFixed(1)+'°P');
   $('profG').textContent=tgt>0?(`live gravity ${live}  ·  alarm at ${S.gravity_unit=='SG'?(+tgt).toFixed(3):(+tgt).toFixed(1)}${S.gravity_target?'  ·  AT TARGET':''}`):(`live gravity ${live}  ·  finishing alarm off`);
   $('ispinfo').textContent=i.ts?`${i.temperature!=null?(+i.temperature).toFixed(1)+'° · ':''}${i.battery!=null?(+i.battery).toFixed(2)+'V · ':''}${ago(i.ts)} ago`:'no data yet';
@@ -215,6 +213,7 @@ function render(){
   document.querySelectorAll('.man').forEach(b=>b.disabled=S.mode!='manual');
   if(document.activeElement!==$('c_mode'))$('c_mode').value=S.mode;
   if(document.activeElement!==$('c_sp'))$('c_sp').value=S.setpoint;
+  if(document.activeElement!==$('c_fg'))$('c_fg').value=S.fg_target??0;
   const a=Object.entries(S.alarms||{});$('alarms').innerHTML=a.length?a.map(([k,m])=>`<div class="alarm">⚠ ${m}</div>`).join(''):'<span class="lbl">none</span>';
   $('events').innerHTML=(S.events||[]).map(e=>`<div class="ev">${new Date(e.ts*1000).toLocaleString()} — ${e.msg}</div>`).join('');
 }
@@ -243,8 +242,7 @@ function addStep(){$('steps').insertAdjacentHTML('beforeend',`<tr><td>+</td><td>
 async function saveCfg(){
   const p={};
   document.querySelectorAll('[data-k]').forEach(el=>{let v=el.type=='checkbox'?el.checked:el.value;if(el.type=='number')v=+v;put(p,el.dataset.k,v)});
-  const fgT=p.profile&&p.profile.fg_target;
-  p.profile={steps:[...$('steps').rows].map(r=>{const i=r.querySelectorAll('input');return{temp:+i[0].value,hours:+i[1].value,ramp_hours:+i[2].value}}), fg_target:+(fgT||0)};
+  p.profile={steps:[...$('steps').rows].map(r=>{const i=r.querySelectorAll('input');return{temp:+i[0].value,hours:+i[1].value,ramp_hours:+i[2].value}})};
   p.modbus.sensors={};[...$('sensors').rows].forEach(r=>{
     const s={};r.querySelectorAll('input').forEach(i=>{
       if(i.dataset.s==='enabled')s.enabled=i.checked;
