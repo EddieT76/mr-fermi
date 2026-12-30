@@ -33,7 +33,7 @@ MUTED = (140, 152, 168)
 RED = (220, 70, 70)
 ORANGE = (232, 140, 48)
 ICE = (120, 190, 230)
-FERM_API = "http://127.0.0.1:8080"
+FERM_API = os.environ.get("FERM_API", "http://127.0.0.1:8080")
 HERE = Path(__file__).resolve().parent
 IDLE_S = float(os.environ.get("FERM_SS_S", "180"))  # 0 = never blank
 
