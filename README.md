@@ -37,7 +37,7 @@ Panel glass (720×720) and the config page on `:8080`:
 panel only closes extra-low-voltage **triggers**. 240 V stays inside a
 plug-in RCM box you never open.
 
-Wiring: [`docs/schematic.html`](docs/schematic.html) · [`docs/schematic.pdf`](docs/schematic.pdf)  
+Wiring (basic): [`docs/schematic.html`](docs/schematic.html) · [`docs/schematic.pdf`](docs/schematic.pdf)  
 Enclosure: [`enclosure/PRINT.md`](enclosure/PRINT.md) · [`enclosure/shell.stl`](enclosure/shell.stl) · [`enclosure/service-lid.stl`](enclosure/service-lid.stl)
 
 ## Layout
@@ -121,7 +121,7 @@ wlan0 has a lease. `S27wlan-dhcp` brings DHCP back after reboot.
 | GET/POST | `/api/config` | secrets masked as `********` |
 | POST | `/api/control` | `{"setpoint":18.5}` `{"mode":"beer"}` `{"profile":"start"}` |
 | POST | `/api/manual` | `{"outlet":"fridge","on":true}` |
-| POST | `/api/resync` | mark real STI-PC state, no pulse |
+| POST | `/api/resync` | mark real outlet state, no pulse |
 | POST | `/api/alarms/clear` | |
 | POST | `/ispindel` | iSpindel / GravityMon JSON |
 

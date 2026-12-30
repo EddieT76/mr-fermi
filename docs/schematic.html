@@ -2,268 +2,130 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Fermenter wiring — Luckfox 86 Panel + PTDNC04 + Acti9 iTL</title>
+<title>Mr. Fermi — basic schematic</title>
 <style>
-  body { font-family: system-ui, sans-serif; margin: 0; padding: 12px 16px; background: #fff; color: #111; }
-  @page { size: A4 landscape; margin: 8mm; }
-  h1 { font-size: 16px; margin: 0 0 2px; }
-  .sub { color: #555; font-size: 11px; margin: 0 0 8px; }
-  svg { width: 100%; height: auto; display: block; background: #fff; }
-  h2 { font-size: 13px; margin: 12px 0 6px; }
-  table { border-collapse: collapse; width: 100%; font-size: 12px; margin: 0 0 8px; }
-  th, td { border-bottom: 1px solid #d4d4d4; padding: 3px 7px; text-align: left; vertical-align: top; }
-  td:first-child, td:nth-child(2) { font-family: ui-monospace, Menlo, monospace; }
-  th { color: #555; font-size: 10.5px; text-transform: uppercase; letter-spacing: .03em; }
-  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 20px; }
-  .warn { background: #fff7ed; border: 1px solid #fdba74; padding: 7px 10px; border-radius: 6px; font-size: 12px; margin: 8px 0; }
-  .page2 { page-break-before: always; }
-  ul { margin: 4px 0 0 18px; font-size: 12.5px; line-height: 1.4; }
-  @media print {
-    body { padding: 0; }
-    svg { break-after: page; }
-    h2, table, .warn, ul { break-inside: avoid; }
-  }
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; background: #fff; color: #111; }
+  @page { size: A4 landscape; margin: 10mm; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: #555; font-size: 12px; margin: 0 0 10px; }
+  svg { width: 100%; height: auto; display: block; }
+  .warn { background: #fff7ed; border: 1px solid #fdba74; padding: 8px 12px; border-radius: 8px; font-size: 13px; margin: 10px 0 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; margin-top: 10px; }
+  th, td { border-bottom: 1px solid #ddd; padding: 4px 8px; text-align: left; }
+  th { color: #555; font-size: 11px; text-transform: uppercase; }
+  @media print { body { padding: 0; } .warn, table { break-inside: avoid; } }
 </style>
 </head>
 <body>
-<h1>Fermenter chamber wiring</h1>
-<p class="sub">Custom drawing · Luckfox Pico 86 Panel 1408 · Eletechsup PTDNC04 A · Clipsal A9C30111 Acti9 iTL · GravityMon iSpindel · AU 240 V 50 Hz · keep dry_run until both PT100s read</p>
+<h1>Mr. Fermi — basic schematic</h1>
+<p class="sub">Not to scale. 12 V only in the printed box. 240 V only inside a finished plug-in RCM appliance. Shelly is instead of GPIO, not as well as.</p>
 
-<svg viewBox="0 0 1400 760" xmlns="http://www.w3.org/2000/svg" font-family="ui-monospace, Menlo, monospace">
-  <rect x="0" y="0" width="1400" height="32" fill="#111"/>
-  <text x="12" y="21" fill="#fff" font-size="12" font-weight="700">SHEET 1  —  WIRING  ·  not to scale  ·  screw-terminal names are the real silk</text>
+<svg viewBox="0 0 1080 500" xmlns="http://www.w3.org/2000/svg" font-family="ui-sans-serif, system-ui, sans-serif">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#333"/>
+    </marker>
+  </defs>
 
-  <!-- colour key -->
-  <line x1="12" y1="48" x2="36" y2="48" stroke="#c62828" stroke-width="3"/>
-  <text x="40" y="52" font-size="10" fill="#555">+12 V</text>
-  <line x1="90" y1="48" x2="114" y2="48" stroke="#333" stroke-width="3"/>
-  <text x="118" y="52" font-size="10" fill="#555">GND</text>
-  <line x1="160" y1="48" x2="184" y2="48" stroke="#15803d" stroke-width="3"/>
-  <text x="188" y="52" font-size="10" fill="#555">RS-485 A</text>
-  <line x1="260" y1="48" x2="284" y2="48" stroke="#1d4ed8" stroke-width="3"/>
-  <text x="288" y="52" font-size="10" fill="#555">RS-485 B</text>
-  <line x1="370" y1="48" x2="394" y2="48" stroke="#c2410c" stroke-width="3"/>
-  <text x="398" y="52" font-size="10" fill="#555">R1 fridge pulse</text>
-  <line x1="510" y1="48" x2="534" y2="48" stroke="#a16207" stroke-width="3"/>
-  <text x="538" y="52" font-size="10" fill="#555">R2 heater pulse</text>
-  <line x1="660" y1="48" x2="684" y2="48" stroke="#6d28d9" stroke-width="3" stroke-dasharray="4 3"/>
-  <text x="688" y="52" font-size="10" fill="#555">Wi-Fi (no copper)</text>
+  <rect x="16" y="12" width="680" height="476" rx="12" fill="#f8fafc" stroke="#64748b" stroke-dasharray="8 5" stroke-width="1.5"/>
+  <text x="32" y="36" font-size="13" font-weight="700" fill="#334155">Printed box — 12 V only</text>
 
-  <!-- PSU -->
-  <rect x="12" y="68" width="150" height="88" rx="6" fill="#f4f4f0" stroke="#111" stroke-width="1.5"/>
-  <text x="87" y="88" text-anchor="middle" font-size="12" font-weight="700">12 V DC PSU</text>
-  <text x="87" y="104" text-anchor="middle" font-size="9.5" fill="#555">own plug-pack  ·  1.5 A min</text>
-  <circle cx="162" cy="122" r="4" fill="#c62828"/>
-  <text x="148" y="118" text-anchor="end" font-size="11" font-weight="700" fill="#c62828">+</text>
-  <circle cx="162" cy="142" r="4" fill="#333"/>
-  <text x="148" y="138" text-anchor="end" font-size="11" font-weight="700">−</text>
+  <rect x="36" y="52" width="140" height="64" rx="8" fill="#fff" stroke="#c62828" stroke-width="2"/>
+  <text x="106" y="78" text-anchor="middle" font-size="13" font-weight="700">12 V pack</text>
+  <text x="106" y="98" text-anchor="middle" font-size="11" fill="#555">RCM wall DC</text>
 
-  <!-- 12 V bus -->
-  <line x1="162" y1="122" x2="820" y2="122" stroke="#c62828" stroke-width="2.3"/>
-  <line x1="162" y1="142" x2="820" y2="142" stroke="#333" stroke-width="2.3"/>
+  <rect x="216" y="52" width="210" height="88" rx="8" fill="#fff" stroke="#1565c0" stroke-width="2"/>
+  <text x="321" y="76" text-anchor="middle" font-size="13" font-weight="700">Luckfox 86 Panel</text>
+  <text x="321" y="96" text-anchor="middle" font-size="11" fill="#555">PWR   RS-485 A/B</text>
+  <text x="321" y="114" text-anchor="middle" font-size="11" fill="#555">COM1/NO1  COM2/NO2</text>
+  <text x="321" y="130" text-anchor="middle" font-size="10" fill="#1565c0">:8080  Wi-Fi</text>
 
-  <!-- iSpindel -->
-  <rect x="860" y="64" width="520" height="52" rx="6" fill="#f5f3ff" stroke="#6d28d9" stroke-width="1.5" stroke-dasharray="5 3"/>
-  <text x="1120" y="84" text-anchor="middle" font-size="12" font-weight="700" fill="#6d28d9">iSpindel  ·  GravityMon 2.5.0  ·  Wi-Fi only</text>
-  <text x="1120" y="102" text-anchor="middle" font-size="10" fill="#6d28d9">POST http://10.100.10.128:8080/ispindel   (no copper)</text>
+  <rect x="466" y="52" width="200" height="88" rx="8" fill="#fff" stroke="#2e7d32" stroke-width="2"/>
+  <text x="566" y="76" text-anchor="middle" font-size="13" font-weight="700">PTDNC04</text>
+  <text x="566" y="96" text-anchor="middle" font-size="11" fill="#555">same 12 V VIN</text>
+  <text x="566" y="114" text-anchor="middle" font-size="11" fill="#555">CH1 beer   CH2 air</text>
+  <text x="566" y="130" text-anchor="middle" font-size="10" fill="#555">A/B from panel</text>
 
-  <!-- Luckfox -->
-  <rect x="200" y="180" width="340" height="250" rx="8" fill="#eaf3ff" stroke="#1d4ed8" stroke-width="1.7"/>
-  <text x="370" y="200" text-anchor="middle" font-size="13" font-weight="700">Luckfox Pico 86 Panel 1408</text>
-  <text x="370" y="216" text-anchor="middle" font-size="9.5" fill="#555">10.100.10.128 :8080  ·  bottom screw terminals</text>
+  <line x1="176" y1="76" x2="216" y2="76" stroke="#c62828" stroke-width="2.5" marker-end="url(#arr)"/>
+  <line x1="176" y1="96" x2="216" y2="96" stroke="#333" stroke-width="2.5" marker-end="url(#arr)"/>
+  <line x1="426" y1="84" x2="466" y2="84" stroke="#15803d" stroke-width="2.5" marker-end="url(#arr)"/>
+  <line x1="426" y1="100" x2="466" y2="100" stroke="#1d4ed8" stroke-width="2.5" marker-end="url(#arr)"/>
+  <text x="446" y="76" text-anchor="middle" font-size="9" fill="#15803d">A</text>
+  <text x="446" y="116" text-anchor="middle" font-size="9" fill="#1d4ed8">B</text>
 
-  <text x="214" y="240" font-size="10" font-weight="700">PWR  2-pin</text>
-  <text x="214" y="256" font-size="11">+   DC 6–30 V</text>
-  <text x="214" y="272" font-size="11">−</text>
-  <line x1="280" y1="122" x2="280" y2="180" stroke="#c62828" stroke-width="2"/>
-  <line x1="300" y1="142" x2="300" y2="180" stroke="#333" stroke-width="2"/>
-  <circle cx="280" cy="122" r="3.3" fill="#c62828"/>
-  <circle cx="300" cy="142" r="3.3" fill="#333"/>
+  <rect x="36" y="180" width="150" height="58" rx="8" fill="#fff" stroke="#333"/>
+  <text x="111" y="204" text-anchor="middle" font-size="12" font-weight="700">XLR CH1</text>
+  <text x="111" y="222" text-anchor="middle" font-size="11" fill="#555">1 P+  2 P−  3 GND</text>
 
-  <text x="214" y="300" font-size="10" font-weight="700">RS-485  2-pin   /dev/ttyS4  9600 8N1</text>
-  <text x="214" y="318" font-size="11">A</text>
-  <text x="214" y="336" font-size="11">B</text>
-  <circle cx="540" cy="314" r="4" fill="#15803d"/>
-  <circle cx="540" cy="332" r="4" fill="#1d4ed8"/>
+  <rect x="216" y="180" width="150" height="58" rx="8" fill="#fff" stroke="#333"/>
+  <text x="291" y="204" text-anchor="middle" font-size="12" font-weight="700">XLR CH2</text>
+  <text x="291" y="222" text-anchor="middle" font-size="11" fill="#555">1 P+  2 P−  3 GND</text>
 
-  <text x="214" y="368" font-size="10" font-weight="700">RELAY  4-pin  5.08 mm   pulse ~250 ms</text>
-  <text x="214" y="386" font-size="11">COM1   NO1     gpio32 fridge</text>
-  <text x="214" y="404" font-size="11">COM2   NO2     gpio33 heater</text>
-  <!-- pins on BOTTOM of luckfox -->
-  <circle cx="260" cy="430" r="4" fill="#c2410c"/>
-  <circle cx="300" cy="430" r="4" fill="#c2410c"/>
-  <circle cx="400" cy="430" r="4" fill="#a16207"/>
-  <circle cx="440" cy="430" r="4" fill="#a16207"/>
-  <text x="260" y="422" text-anchor="middle" font-size="8" fill="#c2410c">C1</text>
-  <text x="300" y="422" text-anchor="middle" font-size="8" fill="#c2410c">NO1</text>
-  <text x="400" y="422" text-anchor="middle" font-size="8" fill="#a16207">C2</text>
-  <text x="440" y="422" text-anchor="middle" font-size="8" fill="#a16207">NO2</text>
+  <rect x="396" y="180" width="180" height="58" rx="8" fill="#fff" stroke="#c2410c"/>
+  <text x="486" y="204" text-anchor="middle" font-size="12" font-weight="700">XLR RLY</text>
+  <text x="486" y="222" text-anchor="middle" font-size="11" fill="#555">1-2 fridge  3-4 heater</text>
 
-  <!-- PTDNC04 -->
-  <rect x="620" y="180" width="340" height="250" rx="8" fill="#eafaf0" stroke="#15803d" stroke-width="1.7"/>
-  <text x="790" y="200" text-anchor="middle" font-size="13" font-weight="700">Eletechsup PTDNC04 A</text>
-  <text x="790" y="216" text-anchor="middle" font-size="9.5" fill="#555">addr 1  ·  func 03  ·  0.1 C  ·  −40 to 220 C</text>
+  <line x1="516" y1="140" x2="516" y2="180" stroke="#c2410c" stroke-width="2"/>
+  <line x1="516" y1="140" x2="321" y2="140" stroke="#c2410c" stroke-width="2"/>
+  <line x1="321" y1="140" x2="321" y2="140" stroke="#c2410c" stroke-width="2"/>
+  <text x="360" y="158" font-size="9" fill="#c2410c">panel RELAY = ELV triggers only</text>
+  <line x1="111" y1="140" x2="111" y2="180" stroke="#2e7d32" stroke-width="1.5"/>
+  <path d="M 500 140 L 500 168 L 111 168 L 111 180" fill="none" stroke="#2e7d32" stroke-width="1.5"/>
+  <path d="M 540 140 L 540 160 L 291 160 L 291 180" fill="none" stroke="#2e7d32" stroke-width="1.5"/>
 
-  <text x="634" y="240" font-size="10" font-weight="700">POWER</text>
-  <text x="634" y="256" font-size="11">VIN</text>
-  <text x="634" y="272" font-size="11">GND</text>
-  <line x1="700" y1="122" x2="700" y2="180" stroke="#c62828" stroke-width="2"/>
-  <line x1="720" y1="142" x2="720" y2="180" stroke="#333" stroke-width="2"/>
-  <circle cx="700" cy="122" r="3.3" fill="#c62828"/>
-  <circle cx="720" cy="142" r="3.3" fill="#333"/>
+  <rect x="36" y="268" width="150" height="52" rx="8" fill="#fff" stroke="#2e7d32"/>
+  <text x="111" y="290" text-anchor="middle" font-size="12" font-weight="700">PT100 beer</text>
+  <text x="111" y="308" text-anchor="middle" font-size="11" fill="#555">thermowell</text>
+  <line x1="111" y1="238" x2="111" y2="268" stroke="#333" stroke-width="1.5" marker-end="url(#arr)"/>
 
-  <text x="634" y="300" font-size="10" font-weight="700">RS-485</text>
-  <text x="634" y="318" font-size="11">A+</text>
-  <text x="634" y="336" font-size="11">B−</text>
-  <circle cx="620" cy="314" r="4" fill="#15803d"/>
-  <circle cx="620" cy="332" r="4" fill="#1d4ed8"/>
-  <!-- short hop, no loop -->
-  <line x1="540" y1="314" x2="620" y2="314" stroke="#15803d" stroke-width="2.2"/>
-  <line x1="540" y1="332" x2="620" y2="332" stroke="#1d4ed8" stroke-width="2.2"/>
-  <text x="580" y="306" text-anchor="middle" font-size="9" fill="#15803d">twisted pair</text>
+  <rect x="216" y="268" width="150" height="52" rx="8" fill="#fff" stroke="#2e7d32"/>
+  <text x="291" y="290" text-anchor="middle" font-size="12" font-weight="700">PT100 air</text>
+  <text x="291" y="308" text-anchor="middle" font-size="11" fill="#555">chamber</text>
+  <line x1="291" y1="238" x2="291" y2="268" stroke="#333" stroke-width="1.5" marker-end="url(#arr)"/>
 
-  <text x="634" y="368" font-size="10" font-weight="700">CH1 FERMENTER  reg 0x0000</text>
-  <text x="634" y="386" font-size="11">P+   P−   GND</text>
-  <text x="634" y="408" font-size="10" font-weight="700">CH2 AIR        reg 0x0001</text>
-  <text x="634" y="424" font-size="11">P+   P−   GND     CH3/CH4 unused</text>
-  <!-- CH pins on RIGHT, inside box height -->
-  <circle cx="960" cy="250" r="4" fill="#c62828"/>
-  <circle cx="960" cy="268" r="4" fill="#9ca3af"/>
-  <circle cx="960" cy="286" r="4" fill="#9ca3af"/>
-  <text x="948" y="254" text-anchor="end" font-size="8">CH1</text>
-  <circle cx="960" cy="370" r="4" fill="#c62828"/>
-  <circle cx="960" cy="388" r="4" fill="#9ca3af"/>
-  <circle cx="960" cy="406" r="4" fill="#9ca3af"/>
-  <text x="948" y="374" text-anchor="end" font-size="8">CH2</text>
+  <text x="32" y="360" font-size="11" fill="#64748b">CH1/CH2: PTDNC04 red = P+ (not generic F+). Swap RS-485 A/B if both channels silent.</text>
+  <text x="32" y="380" font-size="11" fill="#64748b">Dashed outline = enclosure. Orange = 240 V appliance. Purple dashed = Wi-Fi.</text>
 
-  <!-- probes — aligned with CH pins, horizontal only -->
-  <rect x="1020" y="220" width="360" height="80" rx="6" fill="#fff" stroke="#111" stroke-width="1.4"/>
-  <text x="1200" y="240" text-anchor="middle" font-size="12" font-weight="700">PT100 CH1  FERMENTER</text>
-  <text x="1200" y="256" text-anchor="middle" font-size="9.5" fill="#555">Class A  ·  3 mm x 200 mm  ·  1.5 m  ·  thermowell</text>
-  <text x="1034" y="276" font-size="11" fill="#c62828">red (odd)  →  CH1 P+</text>
-  <text x="1034" y="292" font-size="11">matched pair  →  CH1 P−  and  GND</text>
-  <line x1="960" y1="250" x2="1020" y2="250" stroke="#c62828" stroke-width="1.8"/>
-  <line x1="960" y1="268" x2="1020" y2="268" stroke="#9ca3af" stroke-width="1.8"/>
-  <line x1="960" y1="286" x2="1020" y2="286" stroke="#9ca3af" stroke-width="1.8"/>
+  <rect x="720" y="20" width="340" height="72" rx="8" fill="#f3e8ff" stroke="#7e22ce" stroke-dasharray="5 4" stroke-width="2"/>
+  <text x="890" y="50" text-anchor="middle" font-size="13" font-weight="700">iSpindel / GravityMon</text>
+  <text x="890" y="70" text-anchor="middle" font-size="11" fill="#555">Wi-Fi  ·  POST /ispindel</text>
+  <line x1="426" y1="56" x2="426" y2="28" stroke="#7e22ce" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <line x1="426" y1="28" x2="720" y2="28" stroke="#7e22ce" stroke-width="1.5" stroke-dasharray="5 4"/>
 
-  <rect x="1020" y="340" width="360" height="80" rx="6" fill="#fff" stroke="#111" stroke-width="1.4"/>
-  <text x="1200" y="360" text-anchor="middle" font-size="12" font-weight="700">PT100 CH2  CHAMBER AIR</text>
-  <text x="1200" y="376" text-anchor="middle" font-size="9.5" fill="#555">short 6.5 x 30 mm  ·  0.5 m  ·  hangs in fridge</text>
-  <text x="1034" y="396" font-size="11" fill="#c62828">red (odd)  →  CH2 P+</text>
-  <text x="1034" y="412" font-size="11">matched pair  →  CH2 P−  and  GND</text>
-  <line x1="960" y1="370" x2="1020" y2="370" stroke="#c62828" stroke-width="1.8"/>
-  <line x1="960" y1="388" x2="1020" y2="388" stroke="#9ca3af" stroke-width="1.8"/>
-  <line x1="960" y1="406" x2="1020" y2="406" stroke="#9ca3af" stroke-width="1.8"/>
+  <rect x="720" y="112" width="340" height="280" rx="10" fill="#fff7ed" stroke="#c2410c" stroke-width="2"/>
+  <text x="890" y="140" text-anchor="middle" font-size="13" font-weight="700">Plug-in RCM 240 V box</text>
+  <text x="890" y="160" text-anchor="middle" font-size="11" fill="#555">factory AU plug + two 10 A sockets</text>
+  <text x="890" y="178" text-anchor="middle" font-size="11" fill="#555">you never terminate mains</text>
+  <rect x="750" y="196" width="130" height="44" rx="6" fill="#fff" stroke="#333"/>
+  <text x="815" y="222" text-anchor="middle" font-size="12">Fridge GPO</text>
+  <rect x="900" y="196" width="130" height="44" rx="6" fill="#fff" stroke="#333"/>
+  <text x="965" y="222" text-anchor="middle" font-size="12">Heater GPO</text>
+  <text x="890" y="266" text-anchor="middle" font-size="11" fill="#c2410c">ELV triggers in  (Drive = Hold)</text>
+  <text x="890" y="286" text-anchor="middle" font-size="11" fill="#555">or one Shelly 2PM / Pro 4PM</text>
+  <text x="890" y="304" text-anchor="middle" font-size="10" fill="#555">instead of panel RELAY — not both</text>
+  <text x="890" y="328" text-anchor="middle" font-size="11" fill="#555">Wall 240 V / 50 Hz</text>
 
-  <!-- GPO -->
-  <rect x="12" y="500" width="150" height="100" rx="6" fill="#fef2f2" stroke="#b91c1c" stroke-width="1.5"/>
-  <text x="87" y="522" text-anchor="middle" font-size="12" font-weight="700" fill="#b91c1c">AU 240 V GPO</text>
-  <text x="87" y="540" text-anchor="middle" font-size="10">L / N / E</text>
-  <text x="87" y="558" text-anchor="middle" font-size="10">sock 1  DIN / iTL supply</text>
-  <text x="87" y="574" text-anchor="middle" font-size="10">sock 2  12 V PSU</text>
-  <text x="87" y="590" text-anchor="middle" font-size="9.5" fill="#555">not from DIN box</text>
-  <line x1="162" y1="540" x2="200" y2="540" stroke="#b91c1c" stroke-width="2" stroke-dasharray="5 3"/>
+  <rect x="750" y="348" width="130" height="32" rx="6" fill="#fff" stroke="#1565c0"/>
+  <text x="815" y="370" text-anchor="middle" font-size="12" font-weight="700">Fridge</text>
+  <rect x="900" y="348" width="130" height="32" rx="6" fill="#fff" stroke="#c62828"/>
+  <text x="965" y="370" text-anchor="middle" font-size="12" font-weight="700">Heater</text>
+  <line x1="815" y1="240" x2="815" y2="348" stroke="#333" stroke-width="1.5"/>
+  <line x1="965" y1="240" x2="965" y2="348" stroke="#333" stroke-width="1.5"/>
 
-  <!-- STI-PC directly under Luckfox so relay drops are vertical -->
-  <rect x="200" y="500" width="340" height="160" rx="8" fill="#fff7ed" stroke="#c2410c" stroke-width="1.7"/>
-  <text x="370" y="520" text-anchor="middle" font-size="13" font-weight="700">2x Acti9 iTL A9C30111  ·  16 A  ·  12 V coil  ·  RCM</text>
-  <text x="214" y="544" font-size="11">DIN box   L / N / E  (electrician)</text>
-  <text x="214" y="566" font-size="11">iTL 1 A1/A2   12 V pulse   R1 COM1–NO1</text>
-  <text x="214" y="586" font-size="11">iTL 2 A1/A2   12 V pulse   R2 COM2–NO2</text>
-  <text x="214" y="612" font-size="11">iTL 1 NO   fridge</text>
-  <text x="214" y="632" font-size="11">iTL 2 NO   heater</text>
-  <circle cx="540" cy="608" r="4" fill="#111"/>
-  <circle cx="540" cy="628" r="4" fill="#111"/>
-
-  <!-- vertical relay drops — do not enter the STI box from the side -->
-  <line x1="260" y1="430" x2="260" y2="500" stroke="#c2410c" stroke-width="1.8"/>
-  <line x1="300" y1="430" x2="300" y2="500" stroke="#c2410c" stroke-width="1.8"/>
-  <line x1="400" y1="430" x2="400" y2="500" stroke="#a16207" stroke-width="1.8"/>
-  <line x1="440" y1="430" x2="440" y2="500" stroke="#a16207" stroke-width="1.8"/>
-  <text x="280" y="448" text-anchor="middle" font-size="9" fill="#c2410c">12 V coil fridge</text>
-  <text x="420" y="448" text-anchor="middle" font-size="9" fill="#a16207">12 V coil heater</text>
-
-  <!-- loads -->
-  <rect x="620" y="520" width="160" height="52" rx="6" fill="#fff" stroke="#111"/>
-  <text x="700" y="550" text-anchor="middle" font-size="12" font-weight="700">Fridge</text>
-  <rect x="620" y="588" width="160" height="52" rx="6" fill="#fff" stroke="#111"/>
-  <text x="700" y="618" text-anchor="middle" font-size="12" font-weight="700">Heater  (iTL 16 A)</text>
-  <line x1="540" y1="608" x2="620" y2="546" stroke="#111" stroke-width="1.6"/>
-  <line x1="540" y1="628" x2="620" y2="614" stroke="#111" stroke-width="1.6"/>
-
-  <rect x="810" y="520" width="230" height="120" rx="6" fill="#f7f7f4" stroke="#999"/>
-  <text x="925" y="544" text-anchor="middle" font-size="11" font-weight="700">Mount outside the fridge</text>
-  <text x="925" y="562" text-anchor="middle" font-size="10" fill="#555">panel + PTDNC04 + 12 V PSU</text>
-  <text x="925" y="578" text-anchor="middle" font-size="10" fill="#555">probe leads through the door seal</text>
-  <text x="925" y="602" text-anchor="middle" font-size="10" fill="#555">no reply from addr 1  →  swap A/B</text>
-  <text x="925" y="622" text-anchor="middle" font-size="10" fill="#555">never 240 V on COM/NO</text>
-
-  <rect x="1060" y="520" width="320" height="120" rx="6" fill="#fff7ed" stroke="#fdba74"/>
-  <text x="1220" y="544" text-anchor="middle" font-size="11" font-weight="700">PTDNC04 3-wire (this board only)</text>
-  <text x="1220" y="564" text-anchor="middle" font-size="10">RED / odd wire  →  P+</text>
-  <text x="1220" y="580" text-anchor="middle" font-size="10">two same-colour wires  →  P−  and  GND</text>
-  <text x="1220" y="596" text-anchor="middle" font-size="10">(P− and GND either way round)</text>
-  <text x="1220" y="616" text-anchor="middle" font-size="10">pair ~0–2 ohm   odd-to-pair ~108 ohm at 20 C</text>
+  <line x1="576" y1="209" x2="720" y2="209" stroke="#c2410c" stroke-width="2" marker-end="url(#arr)"/>
 </svg>
 
-<div class="page2">
-<h2>Pinout schedule — land these</h2>
-<div class="grid">
-<div>
+<div class="warn"><b>Do not</b> put 240 V on the panel COM/NO. Relays only close extra-low-voltage triggers (or HTTP to a Shelly). Buy a finished RCM plug-in box.</div>
+
 <table>
-  <tr><th colspan="3">Luckfox Pico 86 Panel — bottom</th></tr>
-  <tr><th>Block</th><th>Pin</th><th>Goes to</th></tr>
-  <tr><td>PWR 2P</td><td>+</td><td>12 V PSU +</td></tr>
-  <tr><td>PWR 2P</td><td>−</td><td>12 V PSU −</td></tr>
-  <tr><td>RS-485 2P</td><td>A</td><td>PTDNC04 A+</td></tr>
-  <tr><td>RS-485 2P</td><td>B</td><td>PTDNC04 B−</td></tr>
-  <tr><td>RELAY 4P</td><td>COM1</td><td>12 V+ (via RLY XLR pin 1) · gpio32 fridge</td></tr>
-  <tr><td>RELAY 4P</td><td>NO1</td><td>iTL 1 coil A1 (RLY XLR pin 2)</td></tr>
-  <tr><td>RELAY 4P</td><td>COM2</td><td>12 V+ (via RLY XLR pin 3) · gpio33 heater</td></tr>
-  <tr><td>RELAY 4P</td><td>NO2</td><td>iTL 2 coil A1 (RLY XLR pin 4)</td></tr>
+  <thead><tr><th>Link</th><th>What</th></tr></thead>
+  <tbody>
+    <tr><td>12 V + / −</td><td>Plug-pack to panel PWR and PTDNC04 VIN. Not from the 240 V box.</td></tr>
+    <tr><td>RS-485 A / B</td><td>Short hop panel to PTDNC04. Swap A/B if both channels have no reply.</td></tr>
+    <tr><td>CH1 / CH2</td><td>PTDNC04 to NC3FD: pin 1 P+ (red), 2 P−, 3 GND.</td></tr>
+    <tr><td>RLY</td><td>NC4FD: 1–2 fridge trigger, 3–4 heater trigger. Drive = Hold for a triggered box.</td></tr>
+    <tr><td>iSpindel</td><td>HTTP POST to panel :8080/ispindel. No wire.</td></tr>
+  </tbody>
 </table>
-<table>
-  <tr><th colspan="3">Eletechsup PTDNC04 A</th></tr>
-  <tr><th>Block</th><th>Pin</th><th>Goes to</th></tr>
-  <tr><td>Power</td><td>VIN</td><td>12 V PSU +</td></tr>
-  <tr><td>Power</td><td>GND</td><td>12 V PSU −</td></tr>
-  <tr><td>RS-485</td><td>A+</td><td>Panel A</td></tr>
-  <tr><td>RS-485</td><td>B−</td><td>Panel B</td></tr>
-  <tr><td>CH1 fermenter</td><td>P+</td><td>CH1 XLR pin 1 (red / odd)</td></tr>
-  <tr><td>CH1</td><td>P−</td><td>CH1 XLR pin 2</td></tr>
-  <tr><td>CH1</td><td>GND</td><td>CH1 XLR pin 3</td></tr>
-  <tr><td>CH2 air</td><td>P+ P− GND</td><td>CH2 3-pin XLR, same pins</td></tr>
-</table>
-</div>
-<div>
-<table>
-  <tr><th colspan="3">Clipsal A9C30111 Acti9 iTL (×2, DIN, electrician)</th></tr>
-  <tr><th>Pin</th><th>Function</th><th>Goes to</th></tr>
-  <tr><td>Coil A1 / A2</td><td>12 V impulse</td><td>panel COM/NO via RLY XLR</td></tr>
-  <tr><td>iTL 1 NO</td><td>switched 240 V</td><td>fridge (RCD/MCB as required)</td></tr>
-  <tr><td>iTL 2 NO</td><td>switched 240 V</td><td>heater</td></tr>
-</table>
-<table>
-  <tr><th colspan="3">Enclosure XLRs</th></tr>
-  <tr><td>CH1 / CH2</td><td>Neutrik NC3FD 3-pin</td><td>1 P+ · 2 P− · 3 GND</td></tr>
-  <tr><td>RLY</td><td>Neutrik NC4FD 4-pin</td><td>1–2 fridge · 3–4 heater</td></tr>
-</table>
-<table>
-  <tr><th colspan="2">PT100 3-wire check (before you land it)</th></tr>
-  <tr><td>Matched pair</td><td>~0–2 ohm</td></tr>
-  <tr><td>Either of pair to odd/red</td><td>~108 ohm at 20 C</td></tr>
-  <tr><td>P− vs GND on PTDNC04</td><td>either way</td></tr>
-</table>
-<div class="warn"><b>Mains:</b> panel relays only pulse the iTL 12 V coils. Do not put 240 V on COM/NO. 240 V is in a separate RCM DIN enclosure (AS/NZS 3000). 12 V PSU is a separate plug-pack.</div>
-<h2>Bring-up (keep dry_run on)</h2>
-<ul>
-  <li>Power 12 V only. http://10.100.10.128:8080 · Sensors preset default (func 3, reg 0/1, x0.1).</li>
-  <li>CH1/CH2 should show real C, not −500.0. No reply → swap A/B.</li>
-  <li>Ice-bath both probes, enter Offset so they read 0.0 C.</li>
-  <li>Manual pulse: gpio32 = fridge LED, gpio33 = heater LED.</li>
-  <li>Then dry_run off and pick a profile.</li>
-</ul>
-</div>
-</div>
 </body>
 </html>
