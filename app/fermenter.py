@@ -39,7 +39,7 @@ try:
 except Exception:  # pragma: no cover
     mqtt = None
 
-VERSION = "0.2.10"
+VERSION = "0.2.11"
 FACTORY_PIN = "1988"
 PROJECT_URL = "https://github.com/JoeSerity/mr-fermi-temperature-fermentation-chamber-controller"
 log = logging.getLogger("fermenter")
@@ -102,6 +102,7 @@ DEFAULTS = {
     },
     "profile": {
         "start": None,   # epoch seconds when the profile was started
+        "fg_target": 0.0,  # SG (or °P) to alarm when gravity falls to this; 0 = off
         "steps": [
             {"temp": 18.0, "hours": 96, "ramp_hours": 0},
             {"temp": 21.0, "hours": 48, "ramp_hours": 24},
@@ -507,6 +508,24 @@ class Controller:
             return False
         delta = c["fg_stable_delta"] * (250 if c["gravity_unit"] == "P" else 1)
         return max(pts) - min(pts) <= delta
+
+    def check_fg_target(self):
+        """Latch when live gravity has fallen to the profile finishing SG."""
+        tgt = float((self.cfg.c.get("profile") or {}).get("fg_target") or 0)
+        if tgt <= 0:
+            return
+        g = self.ispindel.get("gravity")
+        if g is None:
+            return
+        try:
+            g = float(g)
+        except (TypeError, ValueError):
+            return
+        if g <= tgt:
+            unit = self.cfg.c["ispindel"].get("gravity_unit") or "SG"
+            nows = f"{g:.3f}" if unit == "SG" else f"{g:.1f}°P"
+            tgts = f"{tgt:.3f}" if unit == "SG" else f"{tgt:.1f}°P"
+            self.alarm("gravity_target", f"Gravity at target {tgts} — now {nows}")
 
     # ---- profile
     def profile_target(self):
@@ -939,6 +958,7 @@ class Controller:
         if self.ispindel:
             self.alarm("fermentation_complete",
                        "gravity stable - fermentation looks complete" if self.fermentation_stable() else None)
+            self.check_fg_target()
 
     async def run_loop(self):
         nxt_hist = 0
@@ -1187,6 +1207,7 @@ class Controller:
             "gravity_unit": c["ispindel"]["gravity_unit"],
             "profile": {"running": bool(c["profile"].get("start")), "step": step,
                         "target": round(t, 2) if t is not None else None,
+                        "fg_target": float(c["profile"].get("fg_target") or 0),
                         "start": c["profile"].get("start")},
             "alarms": self.alarms, "events": list(self.events)[:20],
             "mqtt_connected": bool(self.mqtt and self.mqtt.connected),
@@ -1207,6 +1228,7 @@ class Controller:
                 "heat_n": len(self.heat_overshoots),
             },
             "heat_runaway": "heat_runaway" in self.alarms,
+            "gravity_target": "gravity_target" in self.alarms,
         }
         for e in extras:
             snap[f"{e['id']}_temp"] = e["temp"] if e.get("enabled") else None
@@ -1329,6 +1351,8 @@ class MQTTBridge:
             self.cli.publish(f"{self.base}/state", p, retain=True)
             hr = "ON" if "heat_runaway" in (s.get("alarms") or {}) else "OFF"
             self.cli.publish(f"{self.base}/alarm/heat_runaway", hr, retain=True)
+            gt = "ON" if "gravity_target" in (s.get("alarms") or {}) else "OFF"
+            self.cli.publish(f"{self.base}/alarm/gravity_target", gt, retain=True)
             self.last_payload, self.last_pub = core, time.time()
 
     def discovery(self):
@@ -1363,6 +1387,10 @@ class MQTTBridge:
             ("binary_sensor", "heat_runaway", {"name": "Heat thermal runaway", "device_class": "problem",
              "icon": "mdi:fire-alert",
              "state_topic": f"{b}/alarm/heat_runaway",
+             "payload_on": "ON", "payload_off": "OFF"}),
+            ("binary_sensor", "gravity_target", {"name": "Gravity at target", "device_class": "problem",
+             "icon": "mdi:water-check",
+             "state_topic": f"{b}/alarm/gravity_target",
              "payload_on": "ON", "payload_off": "OFF"}),
             ("number", "setpoint", {"name": "Setpoint", "min": -2, "max": 35, "step": 0.1, "mode": "box",
              "unit_of_measurement": "°C", "command_topic": f"{b}/set/setpoint",
@@ -1494,7 +1522,7 @@ def make_app(ctrl: Controller):
 
     async def post_clear(request):
         for k in list(ctrl.alarms):
-            if k.endswith("_stuck_on") or k.endswith("_no_effect") or k == "heat_runaway":
+            if k.endswith("_stuck_on") or k.endswith("_no_effect") or k in ("heat_runaway", "gravity_target"):
                 ctrl.alarm(k)
         return web.json_response(ctrl.snapshot())
 
