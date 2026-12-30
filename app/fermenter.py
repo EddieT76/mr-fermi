@@ -39,7 +39,7 @@ try:
 except Exception:  # pragma: no cover
     mqtt = None
 
-VERSION = "0.2.9"
+VERSION = "0.2.10"
 FACTORY_PIN = "1988"
 PROJECT_URL = "https://github.com/JoeSerity/mr-fermi-temperature-fermentation-chamber-controller"
 log = logging.getLogger("fermenter")
@@ -56,6 +56,8 @@ DEFAULTS = {
     "air_band": 8.0,            # beer mode: chamber air kept within sp ± band
     "air_min": 0.5,             # absolute: never cool the air below this
     "air_max": 32.0,            # absolute: never heat the air above this
+    "heat_runaway_c": 38.0,     # latch + MQTT if wort or air reaches this
+    "heat_runaway_over_sp": 8.0,  # or wort > setpoint + this
     "comp_min_off_s": 300,      # compressor rest before restart
     "comp_min_on_s": 180,
     "heat_min_off_s": 60,
@@ -594,6 +596,33 @@ class Controller:
                 await self.heater.set(False, "auto-resync: runaway hot")
         # stuck-on alarms are latched: cleared by the user (Clear alarms / resync)
 
+    async def heat_runaway_guard(self, air, wort):
+        """Hard thermal-runaway for heat: latch, kill heater, MQTT/HA alarm."""
+        c = self.cfg.c
+        if "heat_runaway" in self.alarms:
+            if self.heater.on:
+                await self.heater.set(False, "heat runaway lock")
+            return
+        lim = float(c.get("heat_runaway_c") or 38)
+        over = float(c.get("heat_runaway_over_sp") or 8)
+        sp = self.effective_setpoint()
+        hits = []
+        if air is not None and air >= lim:
+            hits.append(f"air {air:.1f}")
+        if wort is not None and wort >= lim:
+            hits.append(f"wort {wort:.1f}")
+        if wort is not None and wort >= sp + over:
+            hits.append(f"wort {wort:.1f} > sp+{over:.0f}")
+        if not hits:
+            return
+        msg = "HEAT RUNAWAY " + ", ".join(hits) + f" (limit {lim:.0f}°C)"
+        self.alarm("heat_runaway", msg)
+        if self.heater.on:
+            await self.heater.set(False, "heat runaway")
+        else:
+            self.heater.mark(True)
+            await self.heater.set(False, "heat runaway: force off")
+
     def temp_rate(self):
         """Recent control-temp slope in °C/s. 0 if not enough data."""
         tr = self.ctl_trace
@@ -776,6 +805,8 @@ class Controller:
                 heat, reason = False, f"air already warm {air:.1f}"
         if cool and heat:
             heat = False
+        if "heat_runaway" in self.alarms:
+            heat, reason = False, "heat runaway lock"
         return cool, heat, reason
 
     async def apply(self, want_cool, want_heat, reason, force=False):
@@ -849,6 +880,7 @@ class Controller:
                 (f"{label} sensor: {self.sensor_err.get(n, 'stale')}") if self.temp(n) is None else None,
             )
         await self.runaway_guard(air)
+        await self.heat_runaway_guard(air, self.temp("fermenter"))
         await self.check_trends(air)
 
         mode, sp = c["mode"], self.effective_setpoint()
@@ -1174,6 +1206,7 @@ class Controller:
                 "cool_n": len(self.cool_overshoots),
                 "heat_n": len(self.heat_overshoots),
             },
+            "heat_runaway": "heat_runaway" in self.alarms,
         }
         for e in extras:
             snap[f"{e['id']}_temp"] = e["temp"] if e.get("enabled") else None
@@ -1294,6 +1327,8 @@ class MQTTBridge:
         core = json.dumps({k: s[k] for k in s if k not in ("ts", "uptime_s")}, sort_keys=True, default=str)
         if force or core != self.last_payload or time.time() - self.last_pub > 60:
             self.cli.publish(f"{self.base}/state", p, retain=True)
+            hr = "ON" if "heat_runaway" in (s.get("alarms") or {}) else "OFF"
+            self.cli.publish(f"{self.base}/alarm/heat_runaway", hr, retain=True)
             self.last_payload, self.last_pub = core, time.time()
 
     def discovery(self):
@@ -1325,6 +1360,10 @@ class MQTTBridge:
              "value_template": "{{ 'ON' if value_json.heating else 'OFF' }}"}),
             ("binary_sensor", "complete", {"name": "Fermentation complete",
              "value_template": "{{ 'ON' if 'fermentation_complete' in value_json.alarms else 'OFF' }}"}),
+            ("binary_sensor", "heat_runaway", {"name": "Heat thermal runaway", "device_class": "problem",
+             "icon": "mdi:fire-alert",
+             "state_topic": f"{b}/alarm/heat_runaway",
+             "payload_on": "ON", "payload_off": "OFF"}),
             ("number", "setpoint", {"name": "Setpoint", "min": -2, "max": 35, "step": 0.1, "mode": "box",
              "unit_of_measurement": "°C", "command_topic": f"{b}/set/setpoint",
              "value_template": "{{ value_json.setpoint }}"}),
@@ -1455,7 +1494,7 @@ def make_app(ctrl: Controller):
 
     async def post_clear(request):
         for k in list(ctrl.alarms):
-            if k.endswith("_stuck_on") or k.endswith("_no_effect"):
+            if k.endswith("_stuck_on") or k.endswith("_no_effect") or k == "heat_runaway":
                 ctrl.alarm(k)
         return web.json_response(ctrl.snapshot())
 
