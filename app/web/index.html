@@ -138,14 +138,22 @@ summary{display:flex;align-items:center;gap:8px}
   <table><thead><tr><th>On</th><th>Name</th><th>Addr</th><th>Func</th><th>Reg</th><th>Scale</th><th>Offset °C</th></tr></thead><tbody id="sensors"></tbody></table></details>
   <details><summary><span>Relays (plug-in 240 V box)</span> <button type="button" class="hbtn" onclick="event.preventDefault();event.stopPropagation();help('relays')">?</button></summary><div class="fields">
     <label><input data-k="dry_run" type="checkbox"> Dry run (don't drive relays)</label>
+    <label>Backend<select data-k="relays.backend"><option value="gpio">GPIO (plug-in box)</option><option value="shelly">Shelly (LAN HTTP)</option></select></label>
     <label>Drive<select data-k="relays.drive"><option value="pulse">Pulse (latching click)</option><option value="hold">Hold (triggered plug-in)</option></select></label>
     <label>Fridge GPIO<input data-k="relays.fridge_gpio" type="number"></label>
     <label>Heater GPIO<input data-k="relays.heater_gpio" type="number"></label>
     <label>Pulse ms<input data-k="relays.pulse_ms" type="number"></label>
     <label>Gap ms<input data-k="relays.gap_ms" type="number"></label>
     <label><input data-k="relays.active_high" type="checkbox"> Active high</label>
+    <label>Shelly generation<select data-k="relays.shelly_gen"><option value="2">Gen2 / Plus (Switch.Set)</option><option value="1">Gen1 (/relay/0)</option></select></label>
+    <label>Fridge Shelly host<input data-k="relays.fridge_shelly" placeholder="10.100.10.50"></label>
+    <label>Heater Shelly host<input data-k="relays.heater_shelly" placeholder="10.100.10.51"></label>
+    <label>Fridge channel<input data-k="relays.fridge_channel" type="number"></label>
+    <label>Heater channel<input data-k="relays.heater_channel" type="number"></label>
+    <label>Shelly user<input data-k="relays.shelly_user"></label>
+    <label>Shelly password<input data-k="relays.shelly_password" type="password" autocomplete="new-password"></label>
   </div>
-  <div class="lbl">Use <b>Hold</b> for a DIY plug-in box (socket stays on while the trigger is closed). Use <b>Pulse</b> only for a latching/impulse box. GPIO changes apply after a service restart.</div></details>
+  <div class="lbl">Backend <b>GPIO</b> = extra-low-voltage triggers on the panel (plug-in RCM box). Backend <b>Shelly</b> = HTTP to your own Shelly 1/Plus on the LAN (channel 0 on a 1PM; 0/1 on a 2PM). Type the device password here — not in chat. Leave it blank if the Shelly has no auth. Drive Pulse/Hold only applies to GPIO. After changing backend, Software reset so GPIO is not exported.</div></details>
   <details><summary><span>iSpindel</span> <button type="button" class="hbtn" onclick="event.preventDefault();event.stopPropagation();help('ispindel')">?</button></summary><div class="fields">
     <label>Name (blank = any)<input data-k="ispindel.name"></label>
     <label>Gravity unit<select data-k="ispindel.gravity_unit"><option>SG</option><option>P</option></select></label>
@@ -269,12 +277,14 @@ sensors:{t:'Sensors (Modbus RTU)',b:`<p>PT100s on RS-485. Fermenter = CH1, chamb
 <li><b>Offset</b> — ice bath: Offset = 0 − displayed. Do not copy CH1 onto CH2.</li>
 <li><b>Valid min/max</b> — reject open/short (module −500.0).</li>
 </ul>`},
-relays:{t:'Relays (plug-in 240 V box)',b:`<p>The panel only drives extra-low-voltage triggers. Mains stay inside a plug-in RCM box (AU sockets already terminated).</p>
+relays:{t:'Relays',b:`<p><b>GPIO</b> (default): panel extra-low-voltage triggers into a plug-in RCM 240 V box. The panel never switches mains.</p>
+<p><b>Shelly</b>: HTTP to <i>your</i> Shelly 1 / Plus / 2PM on the LAN instead of GPIO. Same fridge/heater logic (interlock, rest, runaway). Type the device password here, not in chat. Blank password if auth is off.</p>
 <ul>
-<li><b>Dry run</b> — log only, no GPIO. Leave on until wiring is trusted.</li>
-<li><b>Hold</b> — gpio stays on while the socket should be on (triggered box).</li>
-<li><b>Pulse</b> — ~250 ms click for a latching/impulse box. Wrong drive = “relays not turning”.</li>
-<li>GPIO 32 fridge / 33 heater. Changes need a service restart. Do not put 240 V on COM/NO.</li>
+<li><b>Dry run</b> — log only, no GPIO and no Shelly HTTP.</li>
+<li><b>Hold / Pulse</b> — GPIO only. Shelly is always on/off (Switch.Set or /relay/0?turn=).</li>
+<li><b>Gen2 / Plus</b> — <code>/rpc/Switch.Set?id=0&on=true</code>. <b>Gen1</b> — <code>/relay/0?turn=on</code>.</li>
+<li>Channel 0 on a single switch; 0 and 1 on a 2PM (fridge vs heater on one box).</li>
+<li>After switching backend, Software reset so GPIO is not exported.</li>
 </ul>`},
 ispindel:{t:'iSpindel / GravityMon',b:`<p>Floating hydrometer in the beer. HTTP POST to <code>/ispindel</code> on port 8080, or MQTT on the topic below.</p>
 <ul>

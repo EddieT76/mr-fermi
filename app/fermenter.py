@@ -4,7 +4,8 @@
 - Reads temperatures over RS-485 Modbus RTU (pure pyserial, no extra libs)
 - Drives a plug-in RCM 240 V box via extra-low-voltage triggers. `relays.drive`
   is `pulse` (latching) or `hold` (triggered — gpio stays on while the socket is on).
-  Onboard relays never switch 240 V.
+  Onboard relays never switch 240 V. Optional **Shelly** HTTP backend
+  (`relays.backend` gpio|shelly) drives LAN Shelly 1/Plus switches instead of GPIO.
 - Fridge/heater interlock, compressor protection, air guard rails
 - Desync detection (temperature trend) + auto-resync failsafe
 - iSpindel via MQTT (ispindel/<name>/...) or HTTP POST /ispindel
@@ -15,6 +16,7 @@ Run:   python3 fermenter.py [--config /userdata/fermenter/config.json] [--sim]
 """
 import argparse
 import asyncio
+import base64
 import copy
 import csv
 import glob
@@ -26,6 +28,8 @@ import struct
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 
@@ -39,7 +43,7 @@ try:
 except Exception:  # pragma: no cover
     mqtt = None
 
-VERSION = "0.2.13"
+VERSION = "0.2.14"
 FACTORY_PIN = "1988"
 PROJECT_URL = "https://github.com/JoeSerity/mr-fermi-temperature-fermentation-chamber-controller"
 log = logging.getLogger("fermenter")
@@ -86,6 +90,14 @@ DEFAULTS = {
         "fridge_gpio": 32, "heater_gpio": 33,
         "active_high": True, "pulse_ms": 250, "gap_ms": 1000,
         "drive": "pulse",  # pulse = latching box; hold = triggered plug-in (gpio stays on)
+        "backend": "gpio",  # gpio | shelly
+        "shelly_gen": "2",  # 1 = /relay/0?turn=  2 = /rpc/Switch.Set
+        "shelly_user": "",
+        "shelly_password": "",
+        "fridge_shelly": "",  # host or http://ip
+        "heater_shelly": "",
+        "fridge_channel": 0,
+        "heater_channel": 0,
     },
     "ispindel": {
         "name": "",                # empty = accept the first one seen
@@ -126,7 +138,8 @@ DEFAULTS = {
     },
     "data_dir": "/userdata/fermenter",
 }
-SECRET_KEYS = {("mqtt", "password"), ("web", "password"), ("wifi", "password")}
+SECRET_KEYS = {("mqtt", "password"), ("web", "password"), ("wifi", "password"),
+               ("relays", "shelly_password")}
 MODES = ("off", "beer", "chamber", "profile", "manual")
 
 
@@ -159,6 +172,8 @@ class Config:
     def public(self):
         c = copy.deepcopy(self.c)
         for a, b in SECRET_KEYS:
+            if not isinstance(c.get(a), dict):
+                continue
             c[a][b] = "********" if c[a].get(b) else ""
         return c
 
@@ -176,6 +191,9 @@ class Config:
 def validate(c):
     if c["mode"] not in MODES:
         raise ValueError(f"mode must be one of {MODES}")
+    backend = (c.get("relays") or {}).get("backend") or "gpio"
+    if backend not in ("gpio", "shelly"):
+        raise ValueError("relays.backend must be gpio or shelly")
     for k in ("setpoint", "hysteresis", "air_band", "air_min", "air_max"):
         c[k] = float(c[k])
     if not -5 <= c["setpoint"] <= 40:
@@ -252,7 +270,7 @@ class GPIO:
 
 
 class ToggleOutlet:
-    """Fridge/heater outlet. pulse = latching click; hold = triggered coil."""
+    """Fridge/heater outlet. gpio pulse/hold, or Shelly HTTP on the LAN."""
 
     def __init__(self, name, gpio, ctrl):
         self.name, self.gpio, self.ctrl = name, gpio, ctrl
@@ -261,15 +279,49 @@ class ToggleOutlet:
         self.off_since = 0.0
         self.pulses = 0
 
+    def _relays(self):
+        return self.ctrl.cfg.c.get("relays") or {}
+
     def _drive(self):
-        return (self.ctrl.cfg.c.get("relays") or {}).get("drive") or "pulse"
+        return self._relays().get("drive") or "pulse"
+
+    def _backend(self):
+        return self._relays().get("backend") or "gpio"
+
+    def _shelly_http(self, want):
+        r = self._relays()
+        host = (r.get(f"{self.name}_shelly") or "").strip()
+        if not host:
+            raise IOError(f"shelly {self.name}: no host")
+        base = host if host.startswith(("http://", "https://")) else "http://" + host
+        base = base.rstrip("/")
+        ch = int(r.get(f"{self.name}_channel") or 0)
+        gen = str(r.get("shelly_gen") or "2")
+        if gen == "1":
+            url = f"{base}/relay/{ch}?turn={'on' if want else 'off'}"
+        else:
+            url = f"{base}/rpc/Switch.Set?id={ch}&on={'true' if want else 'false'}"
+        req = urllib.request.Request(url, method="GET")
+        user = r.get("shelly_user") or ""
+        pw = r.get("shelly_password") or ""
+        if user or pw:
+            token = base64.b64encode(f"{user}:{pw}".encode()).decode()
+            req.add_header("Authorization", "Basic " + token)
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            if resp.status >= 400:
+                raise IOError(f"shelly HTTP {resp.status}")
+            resp.read(512)
+
+    async def shelly(self, want):
+        loop = asyncio.get_event_loop()
+        await loop.run_in_executor(self.ctrl.pool, self._shelly_http, want)
 
     async def pulse(self):
         r = self.ctrl.cfg.c["relays"]
         async with self.ctrl.relay_lock:
             if self.ctrl.cfg.c["dry_run"]:
                 log.info("[dry-run] would pulse %s", self.name)
-            else:
+            elif self.gpio is not None:
                 self.gpio.write(True)
                 await asyncio.sleep(r["pulse_ms"] / 1000)
                 self.gpio.write(False)
@@ -280,7 +332,7 @@ class ToggleOutlet:
         async with self.ctrl.relay_lock:
             if self.ctrl.cfg.c["dry_run"]:
                 log.info("[dry-run] would hold %s %s", self.name, "ON" if want else "OFF")
-            else:
+            elif self.gpio is not None:
                 self.gpio.write(bool(want))
             self.pulses += 1
 
@@ -288,7 +340,19 @@ class ToggleOutlet:
         if want == self.on:
             return
         log.info("%s -> %s (%s)", self.name, "ON" if want else "OFF", reason)
-        if self._drive() == "hold":
+        if self._backend() == "shelly":
+            async with self.ctrl.relay_lock:
+                if self.ctrl.cfg.c["dry_run"]:
+                    log.info("[dry-run] would shelly %s %s", self.name, "ON" if want else "OFF")
+                else:
+                    try:
+                        await self.shelly(want)
+                    except Exception as e:
+                        log.warning("shelly %s: %s", self.name, e)
+                        self.ctrl.event(f"shelly {self.name} failed")
+                        return
+                self.pulses += 1
+        elif self._drive() == "hold":
             await self.hold(want)
         else:
             await self.pulse()
@@ -336,9 +400,13 @@ class Controller:
         self.started = time.time()
         os.makedirs(self.data_dir, exist_ok=True)
         r = cfg.c["relays"]
+        backend = r.get("backend") or "gpio"
         if sim:
             self.fridge = ToggleOutlet("fridge", sim.button("fridge"), self)
             self.heater = ToggleOutlet("heater", sim.button("heater"), self)
+        elif backend == "shelly":
+            self.fridge = ToggleOutlet("fridge", None, self)
+            self.heater = ToggleOutlet("heater", None, self)
         else:
             self.fridge = ToggleOutlet("fridge", GPIO(r["gpio_base"], r["fridge_gpio"], r["active_high"]), self)
             self.heater = ToggleOutlet("heater", GPIO(r["gpio_base"], r["heater_gpio"], r["active_high"]), self)
