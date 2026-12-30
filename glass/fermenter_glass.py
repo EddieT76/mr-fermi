@@ -99,6 +99,16 @@ class Panel:
         self.press_t = 0.0
         self.press_name = ""
         self.confirm = None
+        self.page = "main"          # main | info | wifi | eth | kbd | pin | sure
+        self.sure_kind = ""         # restart | factory
+        self.pin_buf = ""
+        self.kbd_target = ""
+        self.wifi_ssid_edit = ""
+        self.wifi_psk_edit = ""
+        self.eth_ip_edit = ""
+        self.eth_mask_edit = ""
+        self.eth_gw_edit = ""
+        self.eth_mode_edit = "dhcp"
         self.rects = {}
         self.img = Image.new("RGB", (W, H), BG)
         self.draw = ImageDraw.Draw(self.img)
@@ -194,6 +204,23 @@ class Panel:
         self.rects["c_on"] = (80, 340, 340, 430)
         self.rects["c_off"] = (380, 340, 640, 430)
         self.rects["c_cancel"] = (180, 450, 540, 530)
+        self.rects["info"] = (300, 16, 360, 76)
+        self.rects["back"] = (24, 16, 160, 76)
+        self.rects["btn_wifi"] = (24, 400, 348, 478)
+        self.rects["btn_eth"] = (372, 400, 696, 478)
+        self.rects["btn_restart"] = (24, 500, 348, 578)
+        self.rects["btn_factory"] = (372, 500, 696, 578)
+        self.rects["sure_yes"] = (80, 360, 340, 460)
+        self.rects["sure_no"] = (380, 360, 640, 460)
+        self.rects["wifi_ssid"] = (24, 120, 696, 188)
+        self.rects["wifi_psk"] = (24, 210, 696, 278)
+        self.rects["wifi_save"] = (24, 300, 348, 378)
+        self.rects["eth_dhcp"] = (24, 200, 348, 270)
+        self.rects["eth_static"] = (372, 200, 696, 270)
+        self.rects["eth_ip"] = (24, 290, 696, 348)
+        self.rects["eth_mask"] = (24, 360, 696, 418)
+        self.rects["eth_gw"] = (24, 430, 696, 488)
+        self.rects["eth_save"] = (24, 510, 348, 588)
 
     def hit(self, name, x, y):
         box = self.rects.get(name)
@@ -306,6 +333,14 @@ class Panel:
     def paint(self):
         d = self.draw
         st = self.ferm or {}
+        if self.page != "main":
+            self.paint_info()
+            if self.toast and time.time() < self.toast_until:
+                self.rrect((40, 640, 680, 704), RED, radius=14)
+                self.text_c((40, 640, 680, 704), self.toast[:42], self.f_sm)
+            self.blit()
+            self.dirty = False
+            return
         d.rectangle((0, 0, W, H), fill=BG)
         name = (st.get("batch_name") or "FERMENTER")[:16]
         d.text((24, 18), name, font=self.f_title, fill=TEXT)
@@ -313,6 +348,8 @@ class Panel:
         eth = st.get("ethernet") or {}
         self.draw_wifi(368, 12, bool(wifi.get("associated") or wifi.get("ip")))
         self.draw_eth(412, 12, bool(eth.get("up") or eth.get("ip")))
+        self.rrect(self.rects["info"], CARD2, radius=14)
+        self.text_c(self.rects["info"], "i", self.f_h)
         running = bool((st.get("profile") or {}).get("running"))
         self.rrect(self.rects["prof_start"], ACCENT if running else CARD, radius=14)
         self.rrect(self.rects["prof_stop"], CARD2, radius=14)
@@ -441,6 +478,9 @@ class Panel:
         self.dirty = False
 
     def on_tap(self, x, y):
+        if self.page != "main":
+            self.on_info_tap(x, y)
+            return
         if self.confirm:
             outlet = self.confirm["outlet"]
             if self.hit("c_on", x, y):
@@ -458,6 +498,9 @@ class Panel:
                 self.dirty = True
             return
         st = self.ferm or {}
+        if self.hit("info", x, y):
+            self.open_info()
+            return
         if self.hit("alarm", x, y) and (st.get("alarms") or {}):
             self.http("POST", "/api/alarms/clear", {})
             self.poll(force=True)
@@ -525,6 +568,283 @@ class Panel:
                         self.confirm = {"outlet": "fridge" if name == "cool" else "heater"}
                         self.dirty = True
 
+    def open_info(self):
+        st = self.ferm or {}
+        w, e = st.get("wifi") or {}, st.get("ethernet") or {}
+        self.wifi_ssid_edit = w.get("ssid") or ""
+        self.wifi_psk_edit = ""
+        self.eth_mode_edit = e.get("mode") or "dhcp"
+        self.eth_ip_edit = e.get("address") or e.get("ip") or ""
+        self.eth_mask_edit = e.get("netmask") or "255.255.255.0"
+        self.eth_gw_edit = e.get("gateway") or ""
+        self.page = "info"
+        self.dirty = True
+
+    def _ip_line(self, label, blk):
+        blk = blk or {}
+        ip = blk.get("ip") or "—"
+        ll = blk.get("link_local")
+        extra = f"  ll {ll}" if ll and ll != ip else ""
+        ips = blk.get("ips") or []
+        more = "  ".join(x for x in ips if x not in (ip, ll))
+        return f"{label}  {ip}{extra}" + (f"  {more}" if more else "")
+
+    def paint_info(self):
+        d, st = self.draw, self.ferm or {}
+        d.rectangle((0, 0, W, H), fill=BG)
+        if self.page == "sure":
+            self.rrect(self.rects["back"], CARD, radius=14)
+            self.text_c(self.rects["back"], "BACK", self.f_sm)
+            kind = "FACTORY RESET" if self.sure_kind == "factory" else "SOFTWARE RESET"
+            d.text((24, 120), kind, font=self.f_title, fill=TEXT)
+            d.text((24, 180), "Are you sure?", font=self.f_h, fill=ORANGE)
+            d.text((24, 230), "This cannot be undone from here.", font=self.f_sm, fill=MUTED)
+            self.rrect(self.rects["sure_yes"], RED, radius=16)
+            self.rrect(self.rects["sure_no"], CARD, radius=16)
+            self.text_c(self.rects["sure_yes"], "YES", self.f_btn)
+            self.text_c(self.rects["sure_no"], "NO", self.f_btn)
+            return
+        if self.page == "pin":
+            self.rrect(self.rects["back"], CARD, radius=14)
+            self.text_c(self.rects["back"], "BACK", self.f_sm)
+            d.text((24, 100), "Factory passcode", font=self.f_title, fill=TEXT)
+            dots = "●" * len(self.pin_buf) + "○" * max(0, 4 - len(self.pin_buf))
+            d.text((24, 160), dots, font=self.f_h, fill=ACCENT)
+            self._paint_numpad()
+            return
+        if self.page == "kbd":
+            self.rrect(self.rects["back"], CARD, radius=14)
+            self.text_c(self.rects["back"], "DONE", self.f_sm)
+            val = self._kbd_value()
+            shown = val if self.kbd_target != "psk" else ("*" * len(val))
+            d.text((24, 100), (self.kbd_target or "type")[:18], font=self.f_sm, fill=MUTED)
+            d.text((24, 140), (shown or "_")[-28:], font=self.f_h, fill=TEXT)
+            self._paint_keyboard(numeric=self.kbd_target in ("ip", "mask", "gw"))
+            return
+        self.rrect(self.rects["back"], CARD, radius=14)
+        self.text_c(self.rects["back"], "BACK", self.f_sm)
+        d.text((180, 28), "INFO / CONFIG", font=self.f_title, fill=TEXT)
+        if self.page == "wifi":
+            d.text((24, 90), "Wi-Fi  2.4 GHz", font=self.f_h, fill=TEXT)
+            self.rrect(self.rects["wifi_ssid"], CARD2, radius=12)
+            d.text((40, 140), "SSID  " + (self.wifi_ssid_edit or "tap to type"), font=self.f_sm, fill=TEXT)
+            self.rrect(self.rects["wifi_psk"], CARD2, radius=12)
+            pk = "*" * len(self.wifi_psk_edit) if self.wifi_psk_edit else "tap to type"
+            d.text((40, 230), "Password  " + pk, font=self.f_sm, fill=TEXT)
+            self.rrect(self.rects["wifi_save"], ACCENT, radius=14)
+            self.text_c(self.rects["wifi_save"], "SAVE", self.f_btn)
+            return
+        if self.page == "eth":
+            d.text((24, 90), "Ethernet", font=self.f_h, fill=TEXT)
+            self.rrect(self.rects["eth_dhcp"], ACCENT if self.eth_mode_edit == "dhcp" else CARD, radius=14)
+            self.rrect(self.rects["eth_static"], ACCENT if self.eth_mode_edit == "static" else CARD, radius=14)
+            self.text_c(self.rects["eth_dhcp"], "DHCP", self.f_btn)
+            self.text_c(self.rects["eth_static"], "STATIC", self.f_btn)
+            if self.eth_mode_edit == "static":
+                self.rrect(self.rects["eth_ip"], CARD2, radius=12)
+                d.text((40, 308), "IP  " + (self.eth_ip_edit or "tap"), font=self.f_sm, fill=TEXT)
+                self.rrect(self.rects["eth_mask"], CARD2, radius=12)
+                d.text((40, 378), "MASK  " + (self.eth_mask_edit or "tap"), font=self.f_sm, fill=TEXT)
+                self.rrect(self.rects["eth_gw"], CARD2, radius=12)
+                d.text((40, 448), "GW  " + (self.eth_gw_edit or "tap"), font=self.f_sm, fill=TEXT)
+            self.rrect(self.rects["eth_save"], ACCENT, radius=14)
+            self.text_c(self.rects["eth_save"], "SAVE", self.f_btn)
+            return
+        # info home
+        proj = st.get("project") or {}
+        d.text((24, 100), proj.get("name") or "Mr. Fermi", font=self.f_title, fill=TEXT)
+        d.text((24, 148), "Temperature Fermentation Chamber", font=self.f_sm, fill=MUTED)
+        d.text((24, 180), "v" + str(st.get("version") or proj.get("version") or ""), font=self.f_h, fill=ACCENT)
+        d.text((24, 220), "not affiliated with Luckfox", font=self.f_sm, fill=MUTED)
+        eth, wifi = st.get("ethernet") or {}, st.get("wifi") or {}
+        d.text((24, 270), self._ip_line("ETH", eth)[:42], font=self.f_sm, fill=TEXT if eth.get("ip") else MUTED)
+        d.text((24, 304), f"mode {(eth.get('mode') or 'dhcp')}", font=self.f_sm, fill=MUTED)
+        d.text((24, 344), self._ip_line("WIFI", wifi)[:42], font=self.f_sm, fill=TEXT if wifi.get("ip") else MUTED)
+        d.text((24, 378), (wifi.get("ssid") or "not joined")[:28], font=self.f_sm, fill=MUTED)
+        self.rrect(self.rects["btn_wifi"], CARD, radius=14)
+        self.rrect(self.rects["btn_eth"], CARD, radius=14)
+        self.rrect(self.rects["btn_restart"], CARD2, radius=14)
+        self.rrect(self.rects["btn_factory"], CARD2, radius=14)
+        self.text_c(self.rects["btn_wifi"], "WI-FI", self.f_sm)
+        self.text_c(self.rects["btn_eth"], "ETHERNET", self.f_sm)
+        self.text_c(self.rects["btn_restart"], "SW RESET", self.f_sm)
+        self.text_c(self.rects["btn_factory"], "FACTORY", self.f_sm)
+
+    def _kbd_rows(self, numeric):
+        if numeric:
+            return ["123", "456", "789", ".0<"]
+        return ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM-_.", " 0<"]
+
+    def _kbd_boxes(self, numeric):
+        rows = self._kbd_rows(numeric)
+        boxes = []
+        y0 = 220
+        for r, row in enumerate(rows):
+            n = max(len(row), 1)
+            w = min(68, int((720 - 32) / n) - 4)
+            x0 = (720 - n * (w + 4)) // 2
+            for i, ch in enumerate(row):
+                x = x0 + i * (w + 4)
+                y = y0 + r * 76
+                boxes.append((ch, x, y, x + w, y + 68))
+        return boxes
+
+    def _paint_keyboard(self, numeric=False):
+        for ch, x0, y0, x1, y1 in self._kbd_boxes(numeric):
+            lab = "BK" if ch == "<" else ("SPC" if ch == " " else ch)
+            self.rrect((x0, y0, x1, y1), CARD2, radius=10)
+            self.text_c((x0, y0, x1, y1), lab, self.f_sm)
+
+    def _paint_numpad(self):
+        keys = "123456789.0<"
+        for i, ch in enumerate(keys):
+            col, row = i % 3, i // 3
+            x0, y0 = 80 + col * 190, 230 + row * 110
+            self.rrect((x0, y0, x0 + 170, y0 + 96), CARD2, radius=14)
+            lab = "BK" if ch == "<" else ch
+            self.text_c((x0, y0, x0 + 170, y0 + 96), lab, self.f_btn)
+
+    def _kbd_value(self):
+        t = self.kbd_target
+        return {
+            "ssid": self.wifi_ssid_edit, "psk": self.wifi_psk_edit,
+            "ip": self.eth_ip_edit, "mask": self.eth_mask_edit, "gw": self.eth_gw_edit,
+        }.get(t, "")
+
+    def _kbd_set(self, val):
+        t = self.kbd_target
+        if t == "ssid":
+            self.wifi_ssid_edit = val
+        elif t == "psk":
+            self.wifi_psk_edit = val
+        elif t == "ip":
+            self.eth_ip_edit = val
+        elif t == "mask":
+            self.eth_mask_edit = val
+        elif t == "gw":
+            self.eth_gw_edit = val
+
+    def on_info_tap(self, x, y):
+        if self.page == "sure":
+            if self.hit("sure_no", x, y) or self.hit("back", x, y):
+                self.page = "info"
+                self.dirty = True
+                return
+            if self.hit("sure_yes", x, y):
+                if self.sure_kind == "factory":
+                    self.http("POST", "/api/factory_reset", {"pin": self.pin_buf})
+                    self.show_toast("factory reset…")
+                else:
+                    self.http("POST", "/api/restart", {})
+                    self.show_toast("restarting…")
+                self.page = "info"
+                self.dirty = True
+            return
+        if self.page == "pin":
+            if self.hit("back", x, y):
+                self.page = "info"
+                self.pin_buf = ""
+                self.dirty = True
+                return
+            keys = "123456789.0<"
+            for i, ch in enumerate(keys):
+                col, row = i % 3, i // 3
+                x0, y0 = 80 + col * 190, 230 + row * 110
+                if x0 <= x <= x0 + 170 and y0 <= y <= y0 + 96:
+                    if ch == "<":
+                        self.pin_buf = self.pin_buf[:-1]
+                    elif ch != "." and len(self.pin_buf) < 8:
+                        self.pin_buf += ch
+                    if len(self.pin_buf) >= 4:
+                        if self.pin_buf == "1988":
+                            self.sure_kind = "factory"
+                            self.page = "sure"
+                        else:
+                            self.show_toast("wrong passcode")
+                            self.pin_buf = ""
+                    self.dirty = True
+                    return
+            return
+        if self.page == "kbd":
+            if self.hit("back", x, y):
+                self.page = "wifi" if self.kbd_target in ("ssid", "psk") else "eth"
+                self.dirty = True
+                return
+            numeric = self.kbd_target in ("ip", "mask", "gw")
+            for ch, x0, y0, x1, y1 in self._kbd_boxes(numeric):
+                if x0 <= x <= x1 and y0 <= y <= y1:
+                    val = self._kbd_value()
+                    if ch == "<":
+                        val = val[:-1]
+                    else:
+                        val = (val + ch)[:64]
+                    self._kbd_set(val)
+                    self.dirty = True
+                    return
+            return
+        if self.hit("back", x, y):
+            self.page = "main" if self.page == "info" else "info"
+            self.dirty = True
+            return
+        if self.page == "wifi":
+            if self.hit("wifi_ssid", x, y):
+                self.kbd_target = "ssid"
+                self.page = "kbd"
+                self.dirty = True
+                return
+            if self.hit("wifi_psk", x, y):
+                self.kbd_target = "psk"
+                self.page = "kbd"
+                self.dirty = True
+                return
+            if self.hit("wifi_save", x, y):
+                body = {"wifi": {"enabled": True, "ssid": self.wifi_ssid_edit}}
+                if self.wifi_psk_edit:
+                    body["wifi"]["password"] = self.wifi_psk_edit
+                self.http("POST", "/api/config", body)
+                self.show_toast("Wi-Fi saved")
+                self.page = "info"
+                self.dirty = True
+            return
+        if self.page == "eth":
+            if self.hit("eth_dhcp", x, y):
+                self.eth_mode_edit = "dhcp"
+                self.dirty = True
+                return
+            if self.hit("eth_static", x, y):
+                self.eth_mode_edit = "static"
+                self.dirty = True
+                return
+            if self.eth_mode_edit == "static":
+                for name, tgt in (("eth_ip", "ip"), ("eth_mask", "mask"), ("eth_gw", "gw")):
+                    if self.hit(name, x, y):
+                        self.kbd_target = tgt
+                        self.page = "kbd"
+                        self.dirty = True
+                        return
+            if self.hit("eth_save", x, y):
+                body = {"ethernet": {"mode": self.eth_mode_edit, "address": self.eth_ip_edit,
+                                     "netmask": self.eth_mask_edit, "gateway": self.eth_gw_edit}}
+                self.http("POST", "/api/config", body)
+                self.show_toast("Ethernet saved")
+                self.page = "info"
+                self.dirty = True
+            return
+        if self.hit("btn_wifi", x, y):
+            self.page = "wifi"
+            self.dirty = True
+        elif self.hit("btn_eth", x, y):
+            self.page = "eth"
+            self.dirty = True
+        elif self.hit("btn_restart", x, y):
+            self.sure_kind = "restart"
+            self.page = "sure"
+            self.dirty = True
+        elif self.hit("btn_factory", x, y):
+            self.pin_buf = ""
+            self.page = "pin"
+            self.dirty = True
+
     def loop(self):
         self.poll(force=True)
         self.paint()
@@ -545,7 +865,7 @@ class Panel:
                 if self.toast and now > self.toast_until:
                     self.toast = ""
                     self.dirty = True
-                if self.confirm:
+                if self.page != "main" or self.confirm:
                     self.last_input = now
                 elif IDLE_S > 0 and not self.saver_on and (now - self.last_input) >= IDLE_S:
                     self.sleep_screen()

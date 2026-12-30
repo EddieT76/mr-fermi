@@ -11,7 +11,7 @@ box** (factory AU plug and sockets). They never switch 240 V. Two PT100s
 are read over RS-485 (Eletechsup **PTDNC04**) through **3-pin XLRs**. Gravity
 comes from an **iSpindel / GravityMon** HTTP push. Parts: [`docs/parts.md`](docs/parts.md).
 
-**Version:** 0.2.8 · **License:** MIT
+**Version:** 0.2.9 · **License:** MIT
 
 ## Screenshots
 

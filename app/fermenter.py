@@ -39,7 +39,9 @@ try:
 except Exception:  # pragma: no cover
     mqtt = None
 
-VERSION = "0.2.8"
+VERSION = "0.2.9"
+FACTORY_PIN = "1988"
+PROJECT_URL = "https://github.com/JoeSerity/mr-fermi-temperature-fermentation-chamber-controller"
 log = logging.getLogger("fermenter")
 
 DEFAULTS = {
@@ -111,6 +113,13 @@ DEFAULTS = {
         "password": "",
         "interface": "wlan0",
         "conf_path": "/data/wpa_supplicant.conf",
+    },
+    "ethernet": {
+        "iface": "eth0",
+        "mode": "dhcp",          # dhcp | static
+        "address": "10.100.10.128",
+        "netmask": "255.255.255.0",
+        "gateway": "10.100.10.1",
     },
     "data_dir": "/userdata/fermenter",
 }
@@ -914,31 +923,60 @@ class Controller:
                 self.mqtt.publish_state()
             await asyncio.sleep(max(0.2, self.cfg.c["modbus"]["poll_s"] - (time.time() - t0)))
 
-    def iface_ipv4(self, iface):
+    def iface_addrs(self, iface):
+        """All IPv4 addresses on iface, including 169.254 link-local."""
+        addrs = []
         try:
             raw = subprocess.check_output(
                 ["ip", "-4", "addr", "show", iface], timeout=2, stderr=subprocess.DEVNULL
             ).decode("utf-8", "replace")
         except Exception:
-            return None
+            return addrs
         for line in raw.splitlines():
             line = line.strip()
-            if line.startswith("inet "):
-                return line.split()[1].split("/")[0]
-        return None
+            if not line.startswith("inet "):
+                continue
+            cidr = line.split()[1]
+            ip, _, pfx = cidr.partition("/")
+            addrs.append({
+                "ip": ip,
+                "prefix": pfx or "",
+                "link_local": ip.startswith("169.254."),
+            })
+        return addrs
+
+    def iface_ipv4(self, iface):
+        addrs = self.iface_addrs(iface)
+        for a in addrs:
+            if not a["link_local"]:
+                return a["ip"]
+        return addrs[0]["ip"] if addrs else None
 
     def ethernet_status(self):
-        out = {"up": False, "ip": None, "iface": "eth0"}
+        e = self.cfg.c.get("ethernet") or {}
+        iface = e.get("iface") or "eth0"
+        addrs = self.iface_addrs(iface)
+        routable = next((a["ip"] for a in addrs if not a["link_local"]), None)
+        link = next((a["ip"] for a in addrs if a["link_local"]), None)
+        out = {
+            "up": False,
+            "ip": routable or link,
+            "ips": [a["ip"] for a in addrs],
+            "link_local": link,
+            "iface": iface,
+            "mode": e.get("mode") or "dhcp",
+            "address": e.get("address") or "",
+            "netmask": e.get("netmask") or "",
+            "gateway": e.get("gateway") or "",
+        }
         try:
             raw = subprocess.check_output(
-                ["ip", "link", "show", "eth0"], timeout=2, stderr=subprocess.DEVNULL
+                ["ip", "link", "show", iface], timeout=2, stderr=subprocess.DEVNULL
             ).decode("utf-8", "replace")
-            out["up"] = "UP" in raw and "LOWER_UP" in raw or (",UP," in raw.replace(" ", ","))
-            if "state UP" in raw or "UP," in raw or "UP " in raw:
+            if "state UP" in raw or "LOWER_UP" in raw or ",UP," in raw.replace(" ", ","):
                 out["up"] = True
         except Exception:
             pass
-        out["ip"] = self.iface_ipv4("eth0")
         if out["ip"]:
             out["up"] = True
         return out
@@ -946,30 +984,34 @@ class Controller:
     def wifi_status(self):
         w = self.cfg.c.get("wifi") or {}
         iface = w.get("interface") or "wlan0"
+        addrs = self.iface_addrs(iface)
+        routable = next((a["ip"] for a in addrs if not a["link_local"]), None)
+        link = next((a["ip"] for a in addrs if a["link_local"]), None)
         out = {
             "enabled": bool(w.get("enabled")),
             "ssid": w.get("ssid") or "",
             "associated": False,
-            "ip": None,
+            "ip": routable or link,
+            "ips": [a["ip"] for a in addrs],
+            "link_local": link,
             "state": "off",
         }
         if not out["enabled"]:
             return out
         try:
-            link = subprocess.check_output(
+            linktxt = subprocess.check_output(
                 ["iw", "dev", iface, "link"], timeout=2, stderr=subprocess.DEVNULL
             ).decode("utf-8", "replace")
         except Exception:
-            link = ""
-        if "Not connected" in link or not link.strip():
+            linktxt = ""
+        if "Not connected" in linktxt or not linktxt.strip():
             out["state"] = "disconnected"
         else:
             out["associated"] = True
             out["state"] = "associated"
-            for line in link.splitlines():
+            for line in linktxt.splitlines():
                 if "SSID:" in line:
                     out["ssid"] = line.split("SSID:", 1)[1].strip() or out["ssid"]
-        out["ip"] = self.iface_ipv4(iface)
         return out
 
     def apply_wifi(self):
@@ -1038,6 +1080,64 @@ class Controller:
         except Exception as e:
             log.warning("wifi dhcp: %s", e)
 
+    def _netmask_prefix(self, mask):
+        try:
+            parts = [int(x) for x in str(mask).split(".")]
+            if len(parts) == 4:
+                return "".join(f"{x:08b}" for x in parts).count("1")
+        except (TypeError, ValueError):
+            pass
+        return 24
+
+    def apply_ethernet(self):
+        """Apply DHCP or static IPv4 on eth0. Never takes the link down."""
+        e = self.cfg.c.get("ethernet") or {}
+        iface = e.get("iface") or "eth0"
+        mode = (e.get("mode") or "dhcp").lower()
+        env = os.path.join(self.data_dir, "ethernet.env")
+        try:
+            os.makedirs(self.data_dir, exist_ok=True)
+            with open(env + ".tmp", "w") as f:
+                f.write(f"MODE={mode}\n")
+                f.write(f"ADDRESS={e.get('address') or ''}\n")
+                f.write(f"NETMASK={e.get('netmask') or '255.255.255.0'}\n")
+                f.write(f"GATEWAY={e.get('gateway') or ''}\n")
+            os.replace(env + ".tmp", env)
+        except OSError as err:
+            log.warning("ethernet.env: %s", err)
+        pid = "/var/run/udhcpc.eth0.pid"
+        if mode != "static":
+            try:
+                subprocess.Popen(
+                    ["udhcpc", "-i", iface, "-b", "-S", "-p", pid],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+            except Exception as err:
+                log.warning("eth dhcp: %s", err)
+            log.info("ethernet: dhcp on %s", iface)
+            return
+        addr = (e.get("address") or "").strip()
+        if not addr:
+            log.warning("ethernet: static requested but no address")
+            return
+        pfx = self._netmask_prefix(e.get("netmask") or "255.255.255.0")
+        gw = (e.get("gateway") or "").strip()
+        try:
+            if os.path.exists(pid):
+                try:
+                    os.kill(int(open(pid).read().strip()), 15)
+                except (OSError, ValueError):
+                    pass
+            subprocess.run(["ip", "addr", "flush", "dev", iface], timeout=3, capture_output=True)
+            subprocess.run(["ip", "addr", "add", f"{addr}/{pfx}", "dev", iface], timeout=3, capture_output=True)
+            subprocess.run(["ip", "link", "set", iface, "up"], timeout=3, capture_output=True)
+            if gw:
+                subprocess.run(["ip", "route", "replace", "default", "via", gw, "dev", iface],
+                               timeout=3, capture_output=True)
+            log.info("ethernet: static %s/%s on %s", addr, pfx, iface)
+        except Exception as err:
+            log.warning("ethernet static: %s", err)
+
     def snapshot(self):
         c = self.cfg.c
         t, step = self.profile_target()
@@ -1062,6 +1162,12 @@ class Controller:
             "ethernet": self.ethernet_status(),
             "hold": self.hold,
             "extras": extras,
+            "project": {
+                "name": "Mr. Fermi",
+                "title": "Temperature Fermentation Chamber Controller",
+                "url": PROJECT_URL,
+                "version": VERSION,
+            },
             "learned": {
                 "cool_overshoot": round(self.learned_overshoot()[0], 3),
                 "heat_overshoot": round(self.learned_overshoot()[1], 3),
@@ -1296,6 +1402,11 @@ def make_app(ctrl: Controller):
                 ctrl.apply_wifi()
             except Exception:
                 log.exception("wifi apply failed")
+        if "ethernet" in patch:
+            try:
+                ctrl.apply_ethernet()
+            except Exception:
+                log.exception("ethernet apply failed")
         return web.json_response(ctrl.cfg.public())
 
     async def post_control(request):
@@ -1356,6 +1467,48 @@ def make_app(ctrl: Controller):
         ctrl.on_ispindel(str(d.get("name", "iSpindel")), d)
         return web.json_response({"ok": True})
 
+    async def post_restart(request):
+        ctrl.event("software reset requested")
+
+        async def _go():
+            await asyncio.sleep(0.4)
+            try:
+                await ctrl.shutdown()
+            except Exception:
+                pass
+            os._exit(0)
+
+        asyncio.create_task(_go())
+        return web.json_response({"ok": True, "restarting": True})
+
+    async def post_factory(request):
+        try:
+            d = await request.json()
+        except Exception:
+            d = {}
+        pin = str(d.get("pin") or "")
+        if pin != FACTORY_PIN:
+            return web.json_response({"error": "wrong passcode"}, status=403)
+        ctrl.event("factory reset")
+        try:
+            await ctrl.shutdown()
+        except Exception:
+            pass
+        try:
+            os.remove(os.path.join(ctrl.data_dir, "state.json"))
+        except OSError:
+            pass
+        ctrl.cfg.c = copy.deepcopy(DEFAULTS)
+        ctrl.cfg.c["data_dir"] = ctrl.data_dir
+        ctrl.cfg.save()
+
+        async def _go():
+            await asyncio.sleep(0.4)
+            os._exit(0)
+
+        asyncio.create_task(_go())
+        return web.json_response({"ok": True, "factory_reset": True, "restarting": True})
+
     async def download_log(request):
         files = sorted(f for f in os.listdir(ctrl.data_dir) if f.startswith("log-"))
         return web.json_response(files)
@@ -1366,6 +1519,7 @@ def make_app(ctrl: Controller):
         web.get("/api/config", get_config), web.post("/api/config", post_config),
         web.post("/api/control", post_control), web.post("/api/manual", post_manual),
         web.post("/api/resync", post_resync), web.post("/api/alarms/clear", post_clear), web.post("/ispindel", post_ispindel),
+        web.post("/api/restart", post_restart), web.post("/api/factory_reset", post_factory),
         web.get("/api/logs", download_log),
     ])
     app.router.add_static("/logs/", ctrl.data_dir, show_index=False)

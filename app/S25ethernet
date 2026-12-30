@@ -1,0 +1,23 @@
+#!/bin/sh
+# Restore Ethernet mode after S26. Written by the fermenter daemon.
+# Never takes eth0 down.
+ENV=/userdata/fermenter/ethernet.env
+
+case "$1" in
+  start)
+    [ -f "$ENV" ] || exit 0
+    # shellcheck disable=SC1090
+    . "$ENV"
+    if [ "$MODE" = "static" ] && [ -n "$ADDRESS" ]; then
+      ip addr flush dev eth0 2>/dev/null
+      PREF=24
+      [ "$NETMASK" = "255.255.0.0" ] && PREF=16
+      [ "$NETMASK" = "255.255.255.0" ] && PREF=24
+      ip addr add "$ADDRESS/$PREF" dev eth0 2>/dev/null
+      ip link set eth0 up 2>/dev/null
+      [ -n "$GATEWAY" ] && ip route replace default via "$GATEWAY" dev eth0 2>/dev/null
+    else
+      udhcpc -i eth0 -b -S -p /var/run/udhcpc.eth0.pid
+    fi
+    ;;
+esac

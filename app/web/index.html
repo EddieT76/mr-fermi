@@ -151,6 +151,12 @@ table{width:100%;border-collapse:collapse}td,th{padding:4px;text-align:left;font
     <label>SSID<input data-k="wifi.ssid" placeholder="your 2.4 GHz network"></label>
     <label>Password<input data-k="wifi.password" type="password" autocomplete="new-password"></label>
   </div><div class="lbl">Type the password here — not in chat. Keep Ethernet plugged in, Save, then wait for the WiFi pill to show an IP. 5 GHz will not work on this panel.</div></details>
+  <details><summary>Ethernet</summary><div class="fields">
+    <label>Mode<select data-k="ethernet.mode"><option value="dhcp">DHCP</option><option value="static">Static</option></select></label>
+    <label>Address<input data-k="ethernet.address" placeholder="10.100.10.128"></label>
+    <label>Netmask<input data-k="ethernet.netmask" placeholder="255.255.255.0"></label>
+    <label>Gateway<input data-k="ethernet.gateway" placeholder="10.100.10.1"></label>
+  </div><div class="lbl">DHCP or a static IPv4. Link-local 169.254.x.x still shows on the panel if that is all the interface has. Saving never takes eth0 down.</div></details>
   <details><summary>Web</summary><div class="fields">
     <label>Web password (blank = none)<input data-k="web.password" type="password"></label>
   </div></details>
@@ -174,7 +180,7 @@ function render(){
   const w=S.wifi||{};
   $('wifi').textContent=w.associated?(w.ip?('WiFi '+w.ip):('WiFi '+(w.ssid||'on'))):(w.enabled?'WiFi ✗':'WiFi off');
   const e=S.ethernet||{};
-  $('eth').textContent=e.ip?('ETH '+e.ip):(e.up?'ETH':'ETH ✗');
+  $('eth').textContent=e.ip?('ETH '+e.ip+(e.link_local&&e.link_local!==e.ip?(' / '+e.link_local):'')):(e.up?'ETH':'ETH ✗');
   $('upd').textContent='v'+S.version+' · up '+ago(Date.now()/1000-S.uptime_s);
   $('dryrun').style.display=S.dry_run?'block':'none';
   const ho=S.hold;
