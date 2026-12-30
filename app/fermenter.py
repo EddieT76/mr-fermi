@@ -43,9 +43,9 @@ try:
 except Exception:  # pragma: no cover
     mqtt = None
 
-VERSION = "0.2.15"
+VERSION = "0.2.16"
 FACTORY_PIN = "1988"
-PROJECT_URL = "https://github.com/JoeSerity/mr-fermi-temperature-fermentation-chamber-controller"
+PROJECT_URL = "https://github.com/EddieT76/mr-fermi"
 log = logging.getLogger("fermenter")
 
 DEFAULTS = {
