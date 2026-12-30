@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <title>Mr. Fermi — basic schematic</title>
 <style>
-  body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; background: #fff; color: #111; }
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 20px; background: #fff; color: #111; }
   @page { size: A4 landscape; margin: 10mm; }
-  h1 { font-size: 18px; margin: 0 0 4px; }
-  .sub { color: #555; font-size: 12px; margin: 0 0 10px; }
+  h1 { font-size: 20px; margin: 0 0 6px; }
+  .sub { color: #555; font-size: 13px; margin: 0 0 14px; }
   svg { width: 100%; height: auto; display: block; }
-  .warn { background: #fff7ed; border: 1px solid #fdba74; padding: 8px 12px; border-radius: 8px; font-size: 13px; margin: 10px 0 0; }
-  table { border-collapse: collapse; width: 100%; font-size: 13px; margin-top: 10px; }
-  th, td { border-bottom: 1px solid #ddd; padding: 4px 8px; text-align: left; }
+  .warn { background: #fff7ed; border: 1px solid #fdba74; padding: 10px 14px; border-radius: 8px; font-size: 13px; margin: 14px 0 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; margin-top: 14px; }
+  th, td { border-bottom: 1px solid #ddd; padding: 5px 8px; text-align: left; }
   th { color: #555; font-size: 11px; text-transform: uppercase; }
   @media print { body { padding: 0; } .warn, table { break-inside: avoid; } }
 </style>
@@ -20,99 +20,97 @@
 <h1>Mr. Fermi — basic schematic</h1>
 <p class="sub">Not to scale. 12 V only in the printed box. 240 V only inside a finished plug-in RCM appliance. Shelly is instead of GPIO, not as well as.</p>
 
-<svg viewBox="0 0 1080 500" xmlns="http://www.w3.org/2000/svg" font-family="ui-sans-serif, system-ui, sans-serif">
+<svg viewBox="0 0 1180 560" xmlns="http://www.w3.org/2000/svg" font-family="ui-sans-serif, system-ui, sans-serif">
   <defs>
-    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
       <path d="M 0 0 L 10 5 L 0 10 z" fill="#333"/>
     </marker>
   </defs>
 
-  <rect x="16" y="12" width="680" height="476" rx="12" fill="#f8fafc" stroke="#64748b" stroke-dasharray="8 5" stroke-width="1.5"/>
-  <text x="32" y="36" font-size="13" font-weight="700" fill="#334155">Printed box — 12 V only</text>
+  <rect x="20" y="48" width="720" height="490" rx="14" fill="#f8fafc" stroke="#64748b" stroke-dasharray="8 5" stroke-width="1.5"/>
+  <text x="36" y="76" font-size="14" font-weight="700" fill="#334155">Printed box — 12 V only</text>
 
-  <rect x="36" y="52" width="140" height="64" rx="8" fill="#fff" stroke="#c62828" stroke-width="2"/>
-  <text x="106" y="78" text-anchor="middle" font-size="13" font-weight="700">12 V pack</text>
-  <text x="106" y="98" text-anchor="middle" font-size="11" fill="#555">RCM wall DC</text>
+  <rect x="44" y="96" width="160" height="88" rx="10" fill="#fff" stroke="#c62828" stroke-width="2"/>
+  <text x="124" y="132" text-anchor="middle" font-size="15" font-weight="700">12 V pack</text>
+  <text x="124" y="156" text-anchor="middle" font-size="12" fill="#555">RCM wall DC</text>
 
-  <rect x="216" y="52" width="210" height="88" rx="8" fill="#fff" stroke="#1565c0" stroke-width="2"/>
-  <text x="321" y="76" text-anchor="middle" font-size="13" font-weight="700">Luckfox 86 Panel</text>
-  <text x="321" y="96" text-anchor="middle" font-size="11" fill="#555">PWR   RS-485 A/B</text>
-  <text x="321" y="114" text-anchor="middle" font-size="11" fill="#555">COM1/NO1  COM2/NO2</text>
-  <text x="321" y="130" text-anchor="middle" font-size="10" fill="#1565c0">:8080  Wi-Fi</text>
+  <rect x="248" y="96" width="220" height="88" rx="10" fill="#fff" stroke="#1565c0" stroke-width="2"/>
+  <text x="358" y="124" text-anchor="middle" font-size="15" font-weight="700">Luckfox 86 Panel</text>
+  <text x="358" y="146" text-anchor="middle" font-size="12" fill="#555">PWR + / −     RS-485 A / B</text>
+  <text x="358" y="166" text-anchor="middle" font-size="12" fill="#555">COM1/NO1   COM2/NO2</text>
 
-  <rect x="466" y="52" width="200" height="88" rx="8" fill="#fff" stroke="#2e7d32" stroke-width="2"/>
-  <text x="566" y="76" text-anchor="middle" font-size="13" font-weight="700">PTDNC04</text>
-  <text x="566" y="96" text-anchor="middle" font-size="11" fill="#555">same 12 V VIN</text>
-  <text x="566" y="114" text-anchor="middle" font-size="11" fill="#555">CH1 beer   CH2 air</text>
-  <text x="566" y="130" text-anchor="middle" font-size="10" fill="#555">A/B from panel</text>
+  <rect x="512" y="96" width="204" height="88" rx="10" fill="#fff" stroke="#2e7d32" stroke-width="2"/>
+  <text x="614" y="124" text-anchor="middle" font-size="15" font-weight="700">PTDNC04</text>
+  <text x="614" y="146" text-anchor="middle" font-size="12" fill="#555">VIN = same 12 V</text>
+  <text x="614" y="166" text-anchor="middle" font-size="12" fill="#555">CH1 beer    CH2 air</text>
 
-  <line x1="176" y1="76" x2="216" y2="76" stroke="#c62828" stroke-width="2.5" marker-end="url(#arr)"/>
-  <line x1="176" y1="96" x2="216" y2="96" stroke="#333" stroke-width="2.5" marker-end="url(#arr)"/>
-  <line x1="426" y1="84" x2="466" y2="84" stroke="#15803d" stroke-width="2.5" marker-end="url(#arr)"/>
-  <line x1="426" y1="100" x2="466" y2="100" stroke="#1d4ed8" stroke-width="2.5" marker-end="url(#arr)"/>
-  <text x="446" y="76" text-anchor="middle" font-size="9" fill="#15803d">A</text>
-  <text x="446" y="116" text-anchor="middle" font-size="9" fill="#1d4ed8">B</text>
+  <line x1="204" y1="128" x2="248" y2="128" stroke="#c62828" stroke-width="2.5" marker-end="url(#arr)"/>
+  <line x1="204" y1="152" x2="248" y2="152" stroke="#333" stroke-width="2.5" marker-end="url(#arr)"/>
+  <text x="226" y="120" text-anchor="middle" font-size="10" fill="#c62828">+</text>
 
-  <rect x="36" y="180" width="150" height="58" rx="8" fill="#fff" stroke="#333"/>
-  <text x="111" y="204" text-anchor="middle" font-size="12" font-weight="700">XLR CH1</text>
-  <text x="111" y="222" text-anchor="middle" font-size="11" fill="#555">1 P+  2 P−  3 GND</text>
+  <line x1="468" y1="130" x2="512" y2="130" stroke="#15803d" stroke-width="2.5" marker-end="url(#arr)"/>
+  <line x1="468" y1="150" x2="512" y2="150" stroke="#1d4ed8" stroke-width="2.5" marker-end="url(#arr)"/>
+  <text x="490" y="122" text-anchor="middle" font-size="10" fill="#15803d">A</text>
+  <text x="490" y="168" text-anchor="middle" font-size="10" fill="#1d4ed8">B</text>
 
-  <rect x="216" y="180" width="150" height="58" rx="8" fill="#fff" stroke="#333"/>
-  <text x="291" y="204" text-anchor="middle" font-size="12" font-weight="700">XLR CH2</text>
-  <text x="291" y="222" text-anchor="middle" font-size="11" fill="#555">1 P+  2 P−  3 GND</text>
+  <rect x="248" y="240" width="220" height="70" rx="10" fill="#fff" stroke="#c2410c" stroke-width="2"/>
+  <text x="358" y="270" text-anchor="middle" font-size="14" font-weight="700">XLR RLY  NC4FD</text>
+  <text x="358" y="292" text-anchor="middle" font-size="12" fill="#555">1-2 fridge    3-4 heater</text>
 
-  <rect x="396" y="180" width="180" height="58" rx="8" fill="#fff" stroke="#c2410c"/>
-  <text x="486" y="204" text-anchor="middle" font-size="12" font-weight="700">XLR RLY</text>
-  <text x="486" y="222" text-anchor="middle" font-size="11" fill="#555">1-2 fridge  3-4 heater</text>
+  <rect x="512" y="240" width="96" height="70" rx="10" fill="#fff" stroke="#333"/>
+  <text x="560" y="270" text-anchor="middle" font-size="13" font-weight="700">XLR CH1</text>
+  <text x="560" y="292" text-anchor="middle" font-size="11" fill="#555">1 P+ 2 P− 3 GND</text>
 
-  <line x1="516" y1="140" x2="516" y2="180" stroke="#c2410c" stroke-width="2"/>
-  <line x1="516" y1="140" x2="321" y2="140" stroke="#c2410c" stroke-width="2"/>
-  <line x1="321" y1="140" x2="321" y2="140" stroke="#c2410c" stroke-width="2"/>
-  <text x="360" y="158" font-size="9" fill="#c2410c">panel RELAY = ELV triggers only</text>
-  <line x1="111" y1="140" x2="111" y2="180" stroke="#2e7d32" stroke-width="1.5"/>
-  <path d="M 500 140 L 500 168 L 111 168 L 111 180" fill="none" stroke="#2e7d32" stroke-width="1.5"/>
-  <path d="M 540 140 L 540 160 L 291 160 L 291 180" fill="none" stroke="#2e7d32" stroke-width="1.5"/>
+  <rect x="620" y="240" width="96" height="70" rx="10" fill="#fff" stroke="#333"/>
+  <text x="668" y="270" text-anchor="middle" font-size="13" font-weight="700">XLR CH2</text>
+  <text x="668" y="292" text-anchor="middle" font-size="11" fill="#555">1 P+ 2 P− 3 GND</text>
 
-  <rect x="36" y="268" width="150" height="52" rx="8" fill="#fff" stroke="#2e7d32"/>
-  <text x="111" y="290" text-anchor="middle" font-size="12" font-weight="700">PT100 beer</text>
-  <text x="111" y="308" text-anchor="middle" font-size="11" fill="#555">thermowell</text>
-  <line x1="111" y1="238" x2="111" y2="268" stroke="#333" stroke-width="1.5" marker-end="url(#arr)"/>
+  <line x1="358" y1="184" x2="358" y2="240" stroke="#c2410c" stroke-width="2"/>
+  <text x="368" y="216" font-size="11" fill="#c2410c">ELV triggers</text>
+  <line x1="560" y1="184" x2="560" y2="240" stroke="#2e7d32" stroke-width="2"/>
+  <line x1="668" y1="184" x2="668" y2="240" stroke="#2e7d32" stroke-width="2"/>
 
-  <rect x="216" y="268" width="150" height="52" rx="8" fill="#fff" stroke="#2e7d32"/>
-  <text x="291" y="290" text-anchor="middle" font-size="12" font-weight="700">PT100 air</text>
-  <text x="291" y="308" text-anchor="middle" font-size="11" fill="#555">chamber</text>
-  <line x1="291" y1="238" x2="291" y2="268" stroke="#333" stroke-width="1.5" marker-end="url(#arr)"/>
+  <rect x="512" y="360" width="96" height="64" rx="10" fill="#fff" stroke="#2e7d32" stroke-width="2"/>
+  <text x="560" y="386" text-anchor="middle" font-size="13" font-weight="700">PT100 beer</text>
+  <text x="560" y="406" text-anchor="middle" font-size="11" fill="#555">thermowell</text>
+  <line x1="560" y1="310" x2="560" y2="360" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
 
-  <text x="32" y="360" font-size="11" fill="#64748b">CH1/CH2: PTDNC04 red = P+ (not generic F+). Swap RS-485 A/B if both channels silent.</text>
-  <text x="32" y="380" font-size="11" fill="#64748b">Dashed outline = enclosure. Orange = 240 V appliance. Purple dashed = Wi-Fi.</text>
+  <rect x="620" y="360" width="96" height="64" rx="10" fill="#fff" stroke="#2e7d32" stroke-width="2"/>
+  <text x="668" y="386" text-anchor="middle" font-size="13" font-weight="700">PT100 air</text>
+  <text x="668" y="406" text-anchor="middle" font-size="11" fill="#555">chamber</text>
+  <line x1="668" y1="310" x2="668" y2="360" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
 
-  <rect x="720" y="20" width="340" height="72" rx="8" fill="#f3e8ff" stroke="#7e22ce" stroke-dasharray="5 4" stroke-width="2"/>
-  <text x="890" y="50" text-anchor="middle" font-size="13" font-weight="700">iSpindel / GravityMon</text>
-  <text x="890" y="70" text-anchor="middle" font-size="11" fill="#555">Wi-Fi  ·  POST /ispindel</text>
-  <line x1="426" y1="56" x2="426" y2="28" stroke="#7e22ce" stroke-width="1.5" stroke-dasharray="5 4"/>
-  <line x1="426" y1="28" x2="720" y2="28" stroke="#7e22ce" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <text x="36" y="500" font-size="12" fill="#64748b">Dashed outline = enclosure. Orange = 240 V appliance. Purple dashed = Wi-Fi (no copper).</text>
+  <text x="36" y="520" font-size="12" fill="#64748b">PTDNC04 pin 1 = P+ (red). Swap RS-485 A/B if both channels are silent.</text>
 
-  <rect x="720" y="112" width="340" height="280" rx="10" fill="#fff7ed" stroke="#c2410c" stroke-width="2"/>
-  <text x="890" y="140" text-anchor="middle" font-size="13" font-weight="700">Plug-in RCM 240 V box</text>
-  <text x="890" y="160" text-anchor="middle" font-size="11" fill="#555">factory AU plug + two 10 A sockets</text>
-  <text x="890" y="178" text-anchor="middle" font-size="11" fill="#555">you never terminate mains</text>
-  <rect x="750" y="196" width="130" height="44" rx="6" fill="#fff" stroke="#333"/>
-  <text x="815" y="222" text-anchor="middle" font-size="12">Fridge GPO</text>
-  <rect x="900" y="196" width="130" height="44" rx="6" fill="#fff" stroke="#333"/>
-  <text x="965" y="222" text-anchor="middle" font-size="12">Heater GPO</text>
-  <text x="890" y="266" text-anchor="middle" font-size="11" fill="#c2410c">ELV triggers in  (Drive = Hold)</text>
-  <text x="890" y="286" text-anchor="middle" font-size="11" fill="#555">or one Shelly 2PM / Pro 4PM</text>
-  <text x="890" y="304" text-anchor="middle" font-size="10" fill="#555">instead of panel RELAY — not both</text>
-  <text x="890" y="328" text-anchor="middle" font-size="11" fill="#555">Wall 240 V / 50 Hz</text>
+  <rect x="768" y="16" width="392" height="64" rx="10" fill="#f3e8ff" stroke="#7e22ce" stroke-dasharray="6 4" stroke-width="2"/>
+  <text x="964" y="42" text-anchor="middle" font-size="15" font-weight="700">iSpindel / GravityMon</text>
+  <text x="964" y="62" text-anchor="middle" font-size="12" fill="#555">Wi-Fi only   POST /ispindel</text>
+  <path d="M 358 96 L 358 32 L 768 32" fill="none" stroke="#7e22ce" stroke-width="1.8" stroke-dasharray="6 4"/>
 
-  <rect x="750" y="348" width="130" height="32" rx="6" fill="#fff" stroke="#1565c0"/>
-  <text x="815" y="370" text-anchor="middle" font-size="12" font-weight="700">Fridge</text>
-  <rect x="900" y="348" width="130" height="32" rx="6" fill="#fff" stroke="#c62828"/>
-  <text x="965" y="370" text-anchor="middle" font-size="12" font-weight="700">Heater</text>
-  <line x1="815" y1="240" x2="815" y2="348" stroke="#333" stroke-width="1.5"/>
-  <line x1="965" y1="240" x2="965" y2="348" stroke="#333" stroke-width="1.5"/>
+  <rect x="768" y="96" width="392" height="328" rx="12" fill="#fff7ed" stroke="#c2410c" stroke-width="2"/>
+  <text x="964" y="128" text-anchor="middle" font-size="15" font-weight="700">Plug-in RCM 240 V box</text>
+  <text x="964" y="150" text-anchor="middle" font-size="12" fill="#555">factory AU plug + two 10 A sockets</text>
+  <text x="964" y="170" text-anchor="middle" font-size="12" fill="#555">you never terminate mains</text>
 
-  <line x1="576" y1="209" x2="720" y2="209" stroke="#c2410c" stroke-width="2" marker-end="url(#arr)"/>
+  <rect x="804" y="192" width="140" height="52" rx="8" fill="#fff" stroke="#333"/>
+  <text x="874" y="224" text-anchor="middle" font-size="13">Fridge GPO</text>
+  <rect x="984" y="192" width="140" height="52" rx="8" fill="#fff" stroke="#333"/>
+  <text x="1054" y="224" text-anchor="middle" font-size="13">Heater GPO</text>
+
+  <text x="964" y="272" text-anchor="middle" font-size="12" fill="#c2410c">ELV trigger in   (Drive = Hold)</text>
+  <text x="964" y="294" text-anchor="middle" font-size="12" fill="#555">or one Shelly 2PM / Pro 4PM on LAN</text>
+  <text x="964" y="314" text-anchor="middle" font-size="11" fill="#555">instead of panel RELAY — not both</text>
+  <text x="964" y="338" text-anchor="middle" font-size="12" fill="#555">Wall 240 V / 50 Hz</text>
+
+  <rect x="804" y="360" width="140" height="44" rx="8" fill="#fff" stroke="#1565c0" stroke-width="2"/>
+  <text x="874" y="388" text-anchor="middle" font-size="14" font-weight="700">Fridge</text>
+  <rect x="984" y="360" width="140" height="44" rx="8" fill="#fff" stroke="#c62828" stroke-width="2"/>
+  <text x="1054" y="388" text-anchor="middle" font-size="14" font-weight="700">Heater</text>
+  <line x1="874" y1="244" x2="874" y2="360" stroke="#333" stroke-width="1.8"/>
+  <line x1="1054" y1="244" x2="1054" y2="360" stroke="#333" stroke-width="1.8"/>
+
+  <path d="M 468 275 L 490 275 L 490 448 L 748 448 L 748 275 L 768 275" fill="none" stroke="#c2410c" stroke-width="2.2" marker-end="url(#arr)"/>
 </svg>
 
 <div class="warn"><b>Do not</b> put 240 V on the panel COM/NO. Relays only close extra-low-voltage triggers (or HTTP to a Shelly). Buy a finished RCM plug-in box.</div>
@@ -120,7 +118,7 @@
 <table>
   <thead><tr><th>Link</th><th>What</th></tr></thead>
   <tbody>
-    <tr><td>12 V + / −</td><td>Plug-pack to panel PWR and PTDNC04 VIN. Not from the 240 V box.</td></tr>
+    <tr><td>12 V + / −</td><td>Plug-pack to panel PWR. Same supply to PTDNC04 VIN. Not from the 240 V box.</td></tr>
     <tr><td>RS-485 A / B</td><td>Short hop panel to PTDNC04. Swap A/B if both channels have no reply.</td></tr>
     <tr><td>CH1 / CH2</td><td>PTDNC04 to NC3FD: pin 1 P+ (red), 2 P−, 3 GND.</td></tr>
     <tr><td>RLY</td><td>NC4FD: 1–2 fridge trigger, 3–4 heater trigger. Drive = Hold for a triggered box.</td></tr>

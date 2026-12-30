@@ -51,8 +51,7 @@ app/S98fermenter      BusyBox init (auto-restart)
 app/S27wlan-dhcp      persist DHCP on wlan0 after S26wifi
 glass/fermenter_glass.py   720×720 touch UI (screensaver, Wi-Fi/ETH icons)
 enclosure/            140×220×50 mm FDM box (shell + lid STLs, SolidCraft .sc)
-docs/                 schematic + pin schedule + parts list
-esphome/              optional ESP32+MAX31865 (superseded by PTDNC04)
+docs/                 schematic + parts list
 test/                 simulator e2e + module tests
 ```
 
