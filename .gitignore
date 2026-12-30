@@ -5,11 +5,6 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 
-# ESPHome build + real credentials (keep secrets.yaml.example)
-esphome/.esphome/
-esphome/secrets.yaml
-esphome/compile.log
-
 # Local test artefacts
 test/*.log
 test/data/

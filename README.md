@@ -160,7 +160,6 @@ firmware we vendor or talk to are listed with their licenses in
 
 - [GravityMon](https://github.com/mp-se/gravitymon) by Magnus Persson — GPL-3.0 / commercial; we only speak its iSpindel HTTP JSON
 - [iSpindel](https://github.com/universam1/iSpindel) (MIT) — JSON shape
-- [ESPHome](https://esphome.io/) — optional YAML in `esphome/`
 - pymodbus (BSD), amqtt (MIT), socat (GPL-2.0) — tests
 
 Hardware brands (Luckfox, Clipsal/Schneider, Eletechsup, Neutrik) remain their vendors’.

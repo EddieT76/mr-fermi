@@ -35,7 +35,6 @@ We do **not** copy these projects. Credit is for protocols, firmware, and hardwa
 |---|---|---|---|
 | [GravityMon](https://github.com/mp-se/gravitymon) (Magnus Persson) | iSpindel-compatible hydrometer firmware; HTTP POST `/ispindel` | GPL-3.0 (hobbyist) / commercial | https://mp-se.github.io/gravitymon/license.html |
 | [iSpindel](https://github.com/universam1/iSpindel) | original hydrometer JSON | MIT | https://github.com/universam1/iSpindel |
-| [ESPHome](https://esphome.io/) | optional `esphome/fermenter-sensors.yaml` (superseded by PTDNC04) | GPL-3.0 / Apache-2.0 components | https://github.com/esphome/esphome |
 | [pymodbus](https://github.com/pymodbus-dev/pymodbus) | tests only | BSD-3-Clause | `test/test_modbus.py`, `test/test_module.py` |
 | [amqtt](https://github.com/Yakifo/amqtt) | local test broker | MIT | `test/amqtt.yaml` |
 | [socat](http://www.dest-unreach.org/socat/) | virtual serial pair in tests | GPL-2.0 | `test/test_module.py` |
