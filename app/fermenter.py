@@ -43,7 +43,7 @@ try:
 except Exception:  # pragma: no cover
     mqtt = None
 
-VERSION = "0.2.14"
+VERSION = "0.2.15"
 FACTORY_PIN = "1988"
 PROJECT_URL = "https://github.com/JoeSerity/mr-fermi-temperature-fermentation-chamber-controller"
 log = logging.getLogger("fermenter")
@@ -91,13 +91,15 @@ DEFAULTS = {
         "active_high": True, "pulse_ms": 250, "gap_ms": 1000,
         "drive": "pulse",  # pulse = latching box; hold = triggered plug-in (gpio stays on)
         "backend": "gpio",  # gpio | shelly
-        "shelly_gen": "2",  # 1 = /relay/0?turn=  2 = /rpc/Switch.Set
+        "shelly_model": "2pm",  # 1 | 2pm | 4pro
+        "shelly_gen": "2",  # 1 = /relay/N?turn=  2 = /rpc/Switch.Set (Plus/Pro)
         "shelly_user": "",
         "shelly_password": "",
-        "fridge_shelly": "",  # host or http://ip
+        "shelly_host": "",        # one box for 2PM / Pro 4PM (both outlets)
+        "fridge_shelly": "",      # override host for a second single-channel Shelly
         "heater_shelly": "",
         "fridge_channel": 0,
-        "heater_channel": 0,
+        "heater_channel": 1,
     },
     "ispindel": {
         "name": "",                # empty = accept the first one seen
@@ -194,6 +196,25 @@ def validate(c):
     backend = (c.get("relays") or {}).get("backend") or "gpio"
     if backend not in ("gpio", "shelly"):
         raise ValueError("relays.backend must be gpio or shelly")
+    r = c.get("relays") or {}
+    model = str(r.get("shelly_model") or "2pm").lower()
+    if model not in ("1", "2pm", "4pro"):
+        raise ValueError("relays.shelly_model must be 1, 2pm or 4pro")
+    r["shelly_model"] = model
+    if backend == "shelly" and model in ("2pm", "4pro"):
+        r["shelly_gen"] = "2"
+        max_ch = 1 if model == "2pm" else 3
+        for key, default in (("fridge_channel", 0), ("heater_channel", 1)):
+            try:
+                ch = int(r.get(key) if r.get(key) is not None else default)
+            except (TypeError, ValueError):
+                ch = default
+            if not 0 <= ch <= max_ch:
+                raise ValueError(f"{key} must be 0..{max_ch} for {model}")
+            r[key] = ch
+        if r["fridge_channel"] == r["heater_channel"]:
+            raise ValueError("fridge and heater must use different Shelly channels")
+    c["relays"] = r
     for k in ("setpoint", "hysteresis", "air_band", "air_min", "air_max"):
         c[k] = float(c[k])
     if not -5 <= c["setpoint"] <= 40:
@@ -290,13 +311,16 @@ class ToggleOutlet:
 
     def _shelly_http(self, want):
         r = self._relays()
-        host = (r.get(f"{self.name}_shelly") or "").strip()
+        host = (r.get(f"{self.name}_shelly") or r.get("shelly_host") or "").strip()
         if not host:
             raise IOError(f"shelly {self.name}: no host")
         base = host if host.startswith(("http://", "https://")) else "http://" + host
         base = base.rstrip("/")
         ch = int(r.get(f"{self.name}_channel") or 0)
+        model = (r.get("shelly_model") or "2pm").lower()
         gen = str(r.get("shelly_gen") or "2")
+        if model in ("2pm", "4pro", "plus", "pro"):
+            gen = "2"
         if gen == "1":
             url = f"{base}/relay/{ch}?turn={'on' if want else 'off'}"
         else:
