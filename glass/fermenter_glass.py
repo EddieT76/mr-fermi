@@ -100,6 +100,7 @@ class Panel:
         self.press_name = ""
         self.confirm = None
         self.page = "main"          # main | info | wifi | eth | kbd | pin | sure
+        self.view = "chamber"       # look at chamber | boil without switching plant
         self.sure_kind = ""         # restart | factory
         self.pin_buf = ""
         self.kbd_target = ""
@@ -317,6 +318,7 @@ class Panel:
                     (st.get("boil") or {}).get("pump_label"),
                     (st.get("boil") or {}).get("element_label"),
                     st.get("app"),
+                    getattr(self, "view", None),
                     tuple(
                         (e.get("id"), e.get("label"), e.get("enabled"), e.get("temp"))
                         for e in (st.get("extras") or [])
@@ -363,7 +365,8 @@ class Panel:
             self.dirty = False
             return
         d.rectangle((0, 0, W, H), fill=BG)
-        boil = (st.get("app") or st.get("mode") or "") == "boil"
+        app_boil = (st.get("app") or st.get("mode") or "") == "boil"
+        boil = (self.view or "chamber") == "boil"
         name = ("WORT BOILER" if boil else (st.get("batch_name") or "FERMENTER"))[:16]
         d.text((24, 18), name, font=self.f_title, fill=ORANGE if boil else TEXT)
         wifi = st.get("wifi") or {}
@@ -374,17 +377,25 @@ class Panel:
         self.text_c(self.rects["helpbtn"], "?", self.f_h)
         self.rrect(self.rects["info"], CARD2, radius=14)
         self.text_c(self.rects["info"], "i", self.f_h)
-        running = bool((st.get("profile") or {}).get("running"))
-        self.rrect(self.rects["prof_start"], ACCENT if running else CARD, radius=14)
-        self.rrect(self.rects["prof_stop"], CARD2, radius=14)
-        self.text_c(self.rects["prof_start"], "START", self.f_sm)
-        self.text_c(self.rects["prof_stop"], "STOP", self.f_sm)
+        need_en = boil != app_boil
+        if need_en:
+            self.rrect(self.rects["prof_start"], ORANGE if boil else ACCENT, radius=14)
+            self.rrect(self.rects["prof_stop"], CARD, radius=14)
+            self.text_c(self.rects["prof_start"], "ENABLE", self.f_sm)
+            self.text_c(self.rects["prof_stop"], "", self.f_sm)
+        else:
+            running = bool((st.get("profile") or {}).get("running"))
+            self.rrect(self.rects["prof_start"], ACCENT if running else CARD, radius=14)
+            self.rrect(self.rects["prof_stop"], CARD2, radius=14)
+            self.text_c(self.rects["prof_start"], "START", self.f_sm)
+            self.text_c(self.rects["prof_stop"], "STOP", self.f_sm)
         if st.get("dry_run"):
             self.rrect((24, 56, 170, 84), ORANGE, radius=10)
             self.text_c((24, 56, 170, 84), "DRY RUN", self.f_sm)
             d.text((186, 58), st.get("status") or "off", font=self.f_sm, fill=MUTED)
         else:
-            d.text((24, 58), st.get("status") or "off", font=self.f_sm, fill=MUTED)
+            note = "looking" if need_en else (st.get("status") or "off")
+            d.text((24, 58), note, font=self.f_sm, fill=ORANGE if need_en else MUTED)
         hold = st.get("hold") or {}
         if hold.get("reason") and not (st.get("alarms") or {}):
             rs = int(hold.get("remaining_s") or 0)
@@ -539,6 +550,8 @@ class Panel:
                 self.dirty = True
             return
         st = self.ferm or {}
+        app_boil = (st.get("app") or st.get("mode") or "") == "boil"
+        view_boil = (self.view or "chamber") == "boil"
         if self.hit("helpbtn", x, y):
             self.page = "help"
             self.dirty = True
@@ -551,10 +564,15 @@ class Panel:
             self.poll(force=True)
             return
         if self.hit("prof_start", x, y):
-            self.http("POST", "/api/control", {"profile": "start"})
+            if view_boil != app_boil:
+                self.http("POST", "/api/control", {"app": "boil" if view_boil else "chamber"})
+            else:
+                self.http("POST", "/api/control", {"profile": "start"})
             self.poll(force=True)
             return
         if self.hit("prof_stop", x, y):
+            if view_boil != app_boil:
+                return
             self.http("POST", "/api/control", {"profile": "stop"})
             self.poll(force=True)
             return
@@ -570,7 +588,7 @@ class Panel:
             self.dirty = True
             return
         if self.hit("minus", x, y) or self.hit("plus", x, y):
-            boil = (st.get("app") or st.get("mode") or "") == "boil"
+            boil = view_boil
             try:
                 if boil:
                     sp = float((st.get("boil") or {}).get("setpoint") or 100)
@@ -585,17 +603,20 @@ class Panel:
                 self.http("POST", "/api/control", {"setpoint": round(sp + delta, 1)})
             self.poll(force=True)
             return
-        if self.hit("cool", x, y) and (st.get("app") or st.get("mode") or "") == "boil":
+        if self.hit("cool", x, y) and view_boil:
+            if not app_boil:
+                self.show_toast("enable boiler first")
+                return
             self.http("POST", "/api/control", {"pump": not bool(st.get("pump") or (st.get("boil") or {}).get("pump"))})
             self.poll(force=True)
             return
         if self.hit("app_ferm", x, y):
-            self.http("POST", "/api/control", {"app": "chamber"})
-            self.poll(force=True)
+            self.view = "chamber"
+            self.dirty = True
             return
         if self.hit("app_boil", x, y):
-            self.http("POST", "/api/control", {"app": "boil"})
-            self.poll(force=True)
+            self.view = "boil"
+            self.dirty = True
             return
         for name in ("off", "beer", "chamber", "manual"):
             if self.hit(f"mode_{name}", x, y) and (st.get("app") or "") != "boil":
