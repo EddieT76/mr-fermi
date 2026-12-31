@@ -306,6 +306,9 @@ class Panel:
                     bool(st.get("pump")),
                     bool(st.get("kettle")),
                     (st.get("boil") or {}).get("setpoint"),
+                    (st.get("boil") or {}).get("sensor_label"),
+                    (st.get("boil") or {}).get("pump_label"),
+                    (st.get("boil") or {}).get("element_label"),
                     st.get("app"),
                     tuple(
                         (e.get("id"), e.get("label"), e.get("enabled"), e.get("temp"))
@@ -394,7 +397,8 @@ class Panel:
         self.text_c((24, 128, 696, 248), fmt_temp(meas) + "°", self.f_huge)
         src = st.get("control_source") or "probe"
         if boil:
-            d.text((24, 250), "KETTLE °C  CH1", font=self.f_h, fill=ORANGE)
+            kl = str((st.get("boil") or {}).get("sensor_label") or "Kettle")
+            d.text((24, 250), (kl.upper() + " °C  CH1")[:28], font=self.f_h, fill=ORANGE)
             nh = st.get("next_hop") or {}
             left = st.get("boil_remaining_min")
             hop_l = "hop timer: heat to setpoint" if left is None else f"boil {left} min left"
@@ -461,8 +465,10 @@ class Panel:
             cool, heat = bool(st.get("pump")), bool(st.get("kettle"))
             self.rrect(self.rects["cool"], ICE if cool else CARD, radius=16)
             self.rrect(self.rects["heat"], ORANGE if heat else CARD, radius=16)
-            self.text_c(self.rects["cool"], "PUMP", self.f_btn, TEXT if cool else MUTED)
-            self.text_c(self.rects["heat"], "ELEM", self.f_btn, TEXT if heat else MUTED)
+            pl = str((st.get("boil") or {}).get("pump_label") or "PUMP")[:8].upper()
+            el = str((st.get("boil") or {}).get("element_label") or "ELEM")[:8].upper()
+            self.text_c(self.rects["cool"], pl, self.f_btn, TEXT if cool else MUTED)
+            self.text_c(self.rects["heat"], el, self.f_btn, TEXT if heat else MUTED)
         else:
             self.rrect(self.rects["cool"], ICE if cool else CARD, radius=16)
             self.rrect(self.rects["heat"], ORANGE if heat else CARD, radius=16)

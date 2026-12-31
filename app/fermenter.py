@@ -43,7 +43,7 @@ try:
 except Exception:  # pragma: no cover
     mqtt = None
 
-VERSION = "0.2.20"
+VERSION = "0.2.21"
 FACTORY_PIN = "1988"
 PROJECT_URL = "https://github.com/EddieT76/mr-fermi"
 log = logging.getLogger("fermenter")
@@ -135,6 +135,9 @@ DEFAULTS = {
         "pump_with_heat": False, # if true, pump follows the element
         "duration_min": 60,      # hop timer length
         "hops": [],              # [{at_min, name}] minutes remaining
+        "sensor_label": "Kettle",
+        "pump_label": "Pump",
+        "element_label": "Element",
     },
     "web": {"port": 8080, "password": ""},
     "wifi": {
@@ -1526,6 +1529,9 @@ class Controller:
                 "pump_channel": int((c.get("boil") or {}).get("pump_channel") or 2),
                 "heater_channel": int((c.get("boil") or {}).get("heater_channel") or 3),
                 "pump": bool((c.get("boil") or {}).get("pump")),
+                "sensor_label": (c.get("boil") or {}).get("sensor_label") or "Kettle",
+                "pump_label": (c.get("boil") or {}).get("pump_label") or "Pump",
+                "element_label": (c.get("boil") or {}).get("element_label") or "Element",
             },
             "boil_runaway": "boil_runaway" in self.alarms,
             "hop_addition": "hop_addition" in self.alarms,

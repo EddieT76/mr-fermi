@@ -107,24 +107,24 @@ summary{display:flex;align-items:center;gap:8px}
 
   <div id="uiBoil" style="display:none">
     <div class="grid">
-      <div class="card"><div class="lbl">Kettle (CH1) <button class="hbtn" onclick="help('boil')">?</button></div><div class="big" id="kett">–</div><div class="lbl">PT100 channel 1 in the pot</div></div>
-      <div class="card"><div class="lbl">Kettle setpoint</div><div class="big" id="ktarget">–</div></div>
-      <div class="card"><div class="lbl">Pump (Shelly ch 3)</div><div class="big" id="kpump">–</div><div class="lbl" id="t_pump"></div></div>
-      <div class="card"><div class="lbl">Element (Shelly ch 4)</div><div class="big" id="kelem">–</div><div class="lbl" id="t_kettle"></div></div>
+      <div class="card"><div class="lbl" id="lblKett">Kettle (CH1) <button class="hbtn" onclick="help('boil')">?</button></div><div class="big" id="kett">–</div><div class="lbl">PT100 channel 1</div></div>
+      <div class="card"><div class="lbl" id="lblKsp">Kettle setpoint</div><div class="big" id="ktarget">–</div></div>
+      <div class="card"><div class="lbl" id="lblPumpCard">Pump</div><div class="big" id="kpump">–</div><div class="lbl" id="t_pump"></div></div>
+      <div class="card"><div class="lbl" id="lblElemCard">Element</div><div class="big" id="kelem">–</div><div class="lbl" id="t_kettle"></div></div>
     </div>
     <h2>Wort boiler <button class="hbtn" onclick="help('boil')">?</button></h2>
     <div class="grid">
       <div class="card">
-        <label>Kettle setpoint °C</label>
+        <label id="lblKsp2">Kettle setpoint °C</label>
         <div class="row"><button onclick="nudgeK(-0.5)">−</button><input id="c_ksp" type="number" step="0.5" style="width:90px"><button onclick="nudgeK(0.5)">+</button><button class="pri" onclick="ctl({boil_setpoint:+val('c_ksp')})">Set</button></div>
-        <label style="margin-top:10px"><input id="c_pump" type="checkbox" onchange="ctl({pump:this.checked})"> Recirc pump</label>
+        <label style="margin-top:10px"><input id="c_pump" type="checkbox" onchange="ctl({pump:this.checked})"> <span id="lblPumpChk">Recirc pump</span></label>
         <div class="row" style="margin-top:8px"><button class="pri" onclick="ctl({boil_timer:'start'})">Start hop timer</button><button onclick="ctl({boil_timer:'stop'})">Reset timer</button></div>
         <div class="lbl" id="hopHint" style="margin-top:8px"></div>
         <div class="lbl" style="margin-top:8px">Bang-bang on CH1. Max 108 °C kills the element. Chamber fridge/heater stay off.</div>
       </div>
       <div class="card">
-        <div class="outlet"><span><span id="d_pump" class="dot cold"></span><b>Pump</b></span></div>
-        <div class="outlet" style="margin-top:10px"><span><span id="d_kettle" class="dot hot"></span><b>Element</b></span></div>
+        <div class="outlet"><span><span id="d_pump" class="dot cold"></span><b id="lblPumpDot">Pump</b></span></div>
+        <div class="outlet" style="margin-top:10px"><span><span id="d_kettle" class="dot hot"></span><b id="lblElemDot">Element</b></span></div>
         <div class="lbl" style="margin-top:10px">Hop schedule is under Configuration → Wort boiler. Alarms:</div>
         <div id="alarmsB" style="margin-top:8px">none</div>
         <button style="margin-top:8px" onclick="api('/api/alarms/clear',{}).then(j=>{S=j;render()})">Clear latched alarms</button>
@@ -205,6 +205,9 @@ summary{display:flex;align-items:center;gap:8px}
     <label>Boil setpoint °C<input data-k="boil.setpoint" type="number" step="0.5"></label>
     <label>Hysteresis °C<input data-k="boil.hysteresis" type="number" step="0.1"></label>
     <label>Max °C (kill element)<input data-k="boil.max_c" type="number" step="0.5"></label>
+    <label>Kettle name<input data-k="boil.sensor_label" placeholder="Kettle"></label>
+    <label>Pump name<input data-k="boil.pump_label" placeholder="Pump"></label>
+    <label>Element name<input data-k="boil.element_label" placeholder="Element"></label>
     <label>Pump Shelly id (ch 3 = 2)<input data-k="boil.pump_channel" type="number" min="0" max="3"></label>
     <label>Element Shelly id (ch 4 = 3)<input data-k="boil.heater_channel" type="number" min="0" max="3"></label>
     <label><input data-k="boil.pump" type="checkbox"> Pump on in boil mode</label>
@@ -424,6 +427,16 @@ function render(){
   $('d_pump').classList.toggle('on',!!S.pump);$('d_kettle').classList.toggle('on',!!S.kettle);
   $('t_pump').textContent=(S.pump?'on ':'off ')+ago(S.pump_changed_at);$('t_kettle').textContent=(S.kettle?'on ':'off ')+ago(S.kettle_changed_at);
   if($('kett'))$('kett').textContent=f1(S.fermenter_temp);
+  const bl=S.boil||{};
+  const ks=bl.sensor_label||'Kettle', pl=bl.pump_label||'Pump', el=bl.element_label||'Element';
+  if($('lblKett'))$('lblKett').innerHTML=ks+' (CH1) <button class="hbtn" onclick="help(\'boil\')">?</button>';
+  if($('lblKsp'))$('lblKsp').textContent=ks+' setpoint';
+  if($('lblKsp2'))$('lblKsp2').textContent=ks+' setpoint °C';
+  if($('lblPumpCard'))$('lblPumpCard').textContent=pl;
+  if($('lblElemCard'))$('lblElemCard').textContent=el;
+  if($('lblPumpChk'))$('lblPumpChk').textContent=pl;
+  if($('lblPumpDot'))$('lblPumpDot').textContent=pl;
+  if($('lblElemDot'))$('lblElemDot').textContent=el;
   if($('ktarget'))$('ktarget').textContent=f1((S.boil&&S.boil.setpoint)||S.effective_setpoint);
   if($('kpump'))$('kpump').textContent=S.pump?'ON':'off';
   if($('kelem'))$('kelem').textContent=S.kettle?'ON':'off';
