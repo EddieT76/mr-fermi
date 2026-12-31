@@ -65,6 +65,7 @@ summary{display:flex;align-items:center;gap:8px}
   <div id="dryrun" class="banner" style="display:none">⚠️ <b>Dry run</b>: relays are NOT being driven. Turn it off under Relays once the plug-in box wiring is checked.</div>
   <div id="mutex" class="banner" style="display:none"></div>
   <div id="hold" class="banner" style="display:none"></div>
+  <div id="shellyBanner" class="banner" style="display:none"></div>
   <div id="uiChamber">
   <div class="grid">
     <div class="card"><div class="lbl" id="fermlbl">Fermenter probe <button class="hbtn" onclick="help('probe')">?</button></div><div class="big" id="ferm">–</div><div class="lbl" id="fermsub"></div></div>
@@ -199,13 +200,15 @@ summary{display:flex;align-items:center;gap:8px}
       <option value="4pro">Shelly Pro 4PM (pick 2 of 4 channels)</option>
     </select></label>
     <label>Shelly generation<select data-k="relays.shelly_gen"><option value="2">Gen2 / Plus / Pro (Switch.Set)</option><option value="1">Gen1 (/relay/N)</option></select></label>
-    <label>Shared host (2PM / 4PM)<input data-k="relays.shelly_host" placeholder="10.100.10.50"></label>
+    <label>Shared host (2PM / 4PM)<input data-k="relays.shelly_host" placeholder="10.100.10.238"></label>
     <label>Fridge Shelly host (if separate)<input data-k="relays.fridge_shelly" placeholder="blank = shared"></label>
     <label>Heater Shelly host (if separate)<input data-k="relays.heater_shelly" placeholder="blank = shared"></label>
     <label>Fridge channel<input data-k="relays.fridge_channel" type="number" min="0" max="3"></label>
     <label>Heater channel<input data-k="relays.heater_channel" type="number" min="0" max="3"></label>
     <label>Shelly user (Pro/Plus = admin)<input data-k="relays.shelly_user" placeholder="admin"></label>
     <label>Shelly password<input data-k="relays.shelly_password" type="password" autocomplete="new-password"></label>
+    <div class="lbl" id="shellyStat">Shelly: not probed</div>
+    <div class="row"><button type="button" onclick="ctl({shelly_ping:true})">Test Shelly</button></div>
   </div>
   <div class="lbl">A <b>2PM</b> does both: one IP, fridge channel 0, heater channel 1 (never the same channel). A <b>Pro 4PM</b> is the same RPC with ids 0–3 — pick two for fridge and heater; unused channels stay off. Two <b>Shelly 1</b>s use the separate host fields. Type the password here — not in chat.</div></details>
   <details class="cfg-boil" open><summary><span>Wort boiler</span> <button type="button" class="hbtn" onclick="event.preventDefault();event.stopPropagation();help('boil')">?</button></summary><div class="fields">
@@ -420,6 +423,10 @@ function render(){
   const ho=S.hold;
   if(ho&&ho.reason){const rs=ho.remaining_s|0;const m=rs>0?Math.max(1,Math.ceil(rs/60))+' min left': '';$('hold').style.display='block';$('hold').innerHTML='⏳ <b>'+ho.reason+'</b>'+(m?(' — '+m):'');}
   else $('hold').style.display='none';
+  const sh=S.shelly||{};
+  const sm=!sh.host?'Shelly: no host set':(sh.ok?('✓ Shelly connected'+(sh.model?(' · '+sh.model):'')+(sh.host?(' · '+sh.host):'')):('✗ Shelly not connected'+(sh.error?(' — '+sh.error):'')+(sh.host?(' · '+sh.host):'')));
+  if($('shellyBanner')){$('shellyBanner').style.display='block';$('shellyBanner').textContent=sm;}
+  if($('shellyStat'))$('shellyStat').textContent=sm;
   if($('mutex')){
     const look=page==='boil'&&!boil, lookC=page==='chamber'&&boil;
     $('mutex').style.display=(page==='config')?'none':'block';

@@ -47,7 +47,7 @@ try:
 except Exception:  # pragma: no cover
     mqtt = None
 
-VERSION = "0.2.32"
+VERSION = "0.2.33"
 FACTORY_PIN = "1988"
 PROJECT_URL = "https://github.com/EddieT76/mr-fermi"
 log = logging.getLogger("fermenter")
@@ -368,6 +368,48 @@ def _shelly_digest_header(user, password, method, uri, challenge):
     )
 
 
+def _shelly_request(url, user, pw, gen="2"):
+    """GET url. Gen2 uses SHA-256 digest (no Basic). Returns (status, body)."""
+    def _open(request):
+        try:
+            return urllib.request.urlopen(request, timeout=4)
+        except urllib.error.HTTPError as e:
+            return e
+
+    req = urllib.request.Request(url, method="GET")
+    user = (user or "").strip()
+    pw = pw or ""
+    if str(gen) == "1" and (user or pw):
+        token = base64.b64encode(f"{user}:{pw}".encode()).decode()
+        req.add_header("Authorization", "Basic " + token)
+    resp = _open(req)
+    status = getattr(resp, "status", None) or getattr(resp, "code", 0) or 0
+    if status == 401 and str(gen) != "1" and pw:
+        ch = _digest_challenge_from_error(resp)
+        try:
+            resp.close()
+        except Exception:
+            pass
+        if not ch.get("nonce"):
+            return 401, b""
+        who = user or "admin"
+        parsed = urllib.parse.urlparse(url)
+        uri = parsed.path + (("?" + parsed.query) if parsed.query else "")
+        req2 = urllib.request.Request(url, method="GET")
+        req2.add_header("Authorization", _shelly_digest_header(who, pw, "GET", uri, ch))
+        resp = _open(req2)
+        status = getattr(resp, "status", None) or getattr(resp, "code", 0) or 0
+    try:
+        body = resp.read(4096)
+    except Exception:
+        body = b""
+    try:
+        resp.close()
+    except Exception:
+        pass
+    return status, body
+
+
 class ToggleOutlet:
     """Fridge/heater outlet. gpio pulse/hold, or Shelly HTTP on the LAN."""
 
@@ -413,40 +455,13 @@ class ToggleOutlet:
             url = f"{base}/relay/{ch}?turn={'on' if want else 'off'}"
         else:
             url = f"{base}/rpc/Switch.Set?id={ch}&on={'true' if want else 'false'}"
-        req = urllib.request.Request(url, method="GET")
         user = (r.get("shelly_user") or "").strip()
         pw = r.get("shelly_password") or ""
-        if gen == "1" and (user or pw):
-            token = base64.b64encode(f"{user}:{pw}".encode()).decode()
-            req.add_header("Authorization", "Basic " + token)
-
-        def _open(request):
-            try:
-                return urllib.request.urlopen(request, timeout=4)
-            except urllib.error.HTTPError as e:
-                return e
-
-        resp = _open(req)
-        status = getattr(resp, "status", None) or getattr(resp, "code", 0)
-        if status == 401 and gen != "1" and pw:
-            ch = _digest_challenge_from_error(resp)
-            try:
-                resp.close()
-            except Exception:
-                pass
-            if not ch.get("nonce"):
-                raise IOError("shelly HTTP 401 (no digest challenge)")
-            who = user or "admin"
-            parsed = urllib.parse.urlparse(url)
-            uri = parsed.path + (("?" + parsed.query) if parsed.query else "")
-            req2 = urllib.request.Request(url, method="GET")
-            req2.add_header("Authorization", _shelly_digest_header(who, pw, "GET", uri, ch))
-            resp = _open(req2)
-            status = getattr(resp, "status", None) or getattr(resp, "code", 0)
+        status, _body = _shelly_request(url, user, pw, gen)
         if status >= 400:
+            self.ctrl.note_shelly(False, f"HTTP {status}")
             raise IOError(f"shelly HTTP {status}")
-        resp.read(512)
-        resp.close()
+        self.ctrl.note_shelly(True)
 
     async def shelly(self, want):
         loop = asyncio.get_event_loop()
@@ -485,6 +500,7 @@ class ToggleOutlet:
                         await self.shelly(want)
                     except Exception as e:
                         log.warning("shelly %s: %s", self.name, e)
+                        self.ctrl.note_shelly(False, str(e))
                         self.ctrl.event(f"shelly {self.name} failed")
                         return
                 self.pulses += 1
@@ -548,6 +564,7 @@ class Controller:
             self.heater = ToggleOutlet("heater", GPIO(r["gpio_base"], r["heater_gpio"], r["active_high"]), self)
         self.pump = ToggleOutlet("pump", None, self)
         self.kettle = ToggleOutlet("kettle", None, self)
+        self.shelly_link = {"ok": False, "host": "", "model": "", "error": "not probed", "ts": 0}
         self.hop_fired = set()
         self.boil_clock_start = None
         self.load_state()
@@ -599,6 +616,54 @@ class Controller:
     def event(self, msg):
         log.info(msg)
         self.events.appendleft({"ts": time.time(), "msg": msg})
+
+    def note_shelly(self, ok, error="", model=""):
+        r = self.cfg.c.get("relays") or {}
+        host = (r.get("shelly_host") or "").strip()
+        err = "" if ok else (error or "offline")
+        if "password" in err.lower() or "authorization" in err.lower():
+            err = "login failed"
+        prev = getattr(self, "shelly_link", None) or {}
+        self.shelly_link = {
+            "ok": bool(ok),
+            "host": host,
+            "model": model or prev.get("model") or "",
+            "error": err[:80],
+            "ts": time.time(),
+        }
+
+    def probe_shelly(self):
+        """Non-destructive GetDeviceInfo. Never logs the password."""
+        r = self.cfg.c.get("relays") or {}
+        host = (r.get("shelly_host") or "").strip()
+        if not host:
+            self.note_shelly(False, "no host")
+            return
+        base = host if host.startswith(("http://", "https://")) else "http://" + host
+        url = base.rstrip("/") + "/rpc/Switch.Get?id=0"
+        gen = "1" if str(r.get("shelly_gen") or "2") == "1" and (r.get("shelly_model") or "") == "1" else "2"
+        user = (r.get("shelly_user") or "").strip()
+        pw = r.get("shelly_password") or ""
+        try:
+            status, body = _shelly_request(url, user, pw, gen)
+        except Exception as e:
+            self.note_shelly(False, str(e))
+            return
+        if status == 401:
+            self.note_shelly(False, "login failed")
+            return
+        if status >= 400 or not body:
+            self.note_shelly(False, f"HTTP {status}" if status else "no reply")
+            return
+        model = ""
+        try:
+            info = json.loads(body.decode("utf-8", "replace"))
+            model = str(info.get("id") if info.get("id") is not None else info.get("output") if "output" in info else "")[:32]
+            if model == "" or model == "0" or model == "False":
+                model = "Pro"
+        except Exception:
+            model = ""
+        self.note_shelly(True, model=model)
 
     def alarm(self, key, msg=None):
         if msg is None:
@@ -1408,6 +1473,7 @@ class Controller:
 
     async def run_loop(self):
         nxt_hist = 0
+        nxt_shelly = 0
         while True:
             t0 = time.time()
             try:
@@ -1417,6 +1483,12 @@ class Controller:
             if t0 >= nxt_hist:
                 self.record()
                 nxt_hist = t0 + 120
+            if t0 >= nxt_shelly:
+                try:
+                    await asyncio.get_event_loop().run_in_executor(self.pool, self.probe_shelly)
+                except Exception:
+                    pass
+                nxt_shelly = t0 + 20
             if self.mqtt:
                 self.mqtt.publish_state()
             await asyncio.sleep(max(0.2, self.cfg.c["modbus"]["poll_s"] - (time.time() - t0)))
@@ -1659,6 +1731,7 @@ class Controller:
                         "start": c["profile"].get("start")},
             "alarms": self.alarms, "events": list(self.events)[:20],
             "mqtt_connected": bool(self.mqtt and self.mqtt.connected),
+            "shelly": dict(getattr(self, "shelly_link", {}) or {}),
             "wifi": self.wifi_status(),
             "ethernet": self.ethernet_status(),
             "hold": self.hold,
@@ -2000,12 +2073,20 @@ def make_app(ctrl: Controller):
                 ctrl.apply_ethernet()
             except Exception:
                 log.exception("ethernet apply failed")
+        if "relays" in patch:
+            try:
+                await asyncio.get_event_loop().run_in_executor(ctrl.pool, ctrl.probe_shelly)
+            except Exception:
+                pass
         return web.json_response(ctrl.cfg.public())
 
     async def post_control(request):
         """{"setpoint":18.5} {"mode":"beer"} {"profile":"start"|"stop"}"""
         try:
             d = await request.json()
+            if d.get("shelly_ping"):
+                await asyncio.get_event_loop().run_in_executor(ctrl.pool, ctrl.probe_shelly)
+                return web.json_response(ctrl.snapshot())
             if "setpoint" in d:
                 ctrl.cfg.update({"setpoint": float(d["setpoint"])})
             if "fg_target" in d:

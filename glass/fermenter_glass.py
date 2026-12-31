@@ -319,6 +319,8 @@ class Panel:
                     (st.get("boil") or {}).get("element_label"),
                     st.get("app"),
                     getattr(self, "view", None),
+                    bool((st.get("shelly") or {}).get("ok")),
+                    (st.get("shelly") or {}).get("error"),
                     tuple(
                         (e.get("id"), e.get("label"), e.get("enabled"), e.get("temp"))
                         for e in (st.get("extras") or [])
@@ -425,6 +427,13 @@ class Panel:
                 f"{nh.get('name')} {nh.get('in_min')}m left" if nh.get("name") else "stages done"
             )
             d.text((24, 292), str(hop_l)[:42], font=self.f_sm, fill=TEXT)
+            sh = st.get("shelly") or {}
+            if sh.get("ok"):
+                d.text((24, 318), ("SHELLY  " + str(sh.get("model") or sh.get("host") or "ok"))[:42],
+                       font=self.f_sm, fill=ACCENT)
+            else:
+                d.text((24, 318), ("SHELLY  " + str(sh.get("error") or "offline"))[:42],
+                       font=self.f_sm, fill=MUTED)
         else:
             tag = "AVG °C" if src == "average" else "ISP °C" if src == "ispindel" else "FERM °C"
             d.text((24, 250), tag, font=self.f_h, fill=MUTED)
