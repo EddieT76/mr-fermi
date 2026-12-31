@@ -43,7 +43,7 @@ try:
 except Exception:  # pragma: no cover
     mqtt = None
 
-VERSION = "0.2.24"
+VERSION = "0.2.28"
 FACTORY_PIN = "1988"
 PROJECT_URL = "https://github.com/EddieT76/mr-fermi"
 log = logging.getLogger("fermenter")
@@ -593,6 +593,9 @@ class Controller:
 
     def control_temp(self):
         """Beer/profile measuring temperature. Returns (value_or_None, source)."""
+        if (self.cfg.c.get("app") or "") == "boil" or self.cfg.c.get("mode") == "boil":
+            ferm = self.temp("fermenter")
+            return ferm, "probe" if ferm is not None else "none"
         ferm, isp = self.temp("fermenter"), self.ispindel_temp()
         ic = self.cfg.c["ispindel"]
         if ic.get("temp_blend"):
@@ -683,6 +686,20 @@ class Controller:
             return name
         return f"Stage {i + 1}"
 
+    def stage_minutes(self, h):
+        try:
+            if h.get("minutes") is not None and h.get("minutes") != "":
+                return max(0.0, float(h.get("minutes") or 0))
+            return max(0.0, float(h.get("at_min") or 0))
+        except (TypeError, ValueError):
+            return 0.0
+
+    def stages_total_min(self):
+        b = self.cfg.c.get("boil") or {}
+        hops = b.get("stages") or b.get("hops") or []
+        tot = sum(self.stage_minutes(h) for h in hops)
+        return tot if tot > 0 else float(b.get("duration_min") or 0)
+
     def check_hop_additions(self):
         """Latch hop-addition alarms from the profile clock or the boil timer."""
         mode = self.cfg.c.get("mode")
@@ -725,13 +742,15 @@ class Controller:
                 self.save_state()
             return
         elapsed = (time.time() - self.boil_clock_start) / 60.0
-        duration = float(b.get("duration_min") or 60)
-        remaining = duration - elapsed
+        t0 = 0.0
         for i, h in enumerate(hops):
-            name = self.stage_name(h, i)
-            at = float(h.get("at_min") or 0)
-            if remaining <= at + 0.02:
-                self._fire_hop(f"b{i}", name, f"({int(at)} min)", h.get("temp"))
+            dur = self.stage_minutes(h)
+            if dur <= 0:
+                continue
+            if elapsed < t0 + dur:
+                self._fire_hop(f"b{i}", self.stage_name(h, i), f"({int(dur)} min)", h.get("temp"))
+                return
+            t0 += dur
 
     def next_hop(self):
         mode = self.cfg.c.get("mode")
@@ -759,28 +778,22 @@ class Controller:
             return None
         if app == "boil" and self.boil_clock_start:
             b = self.cfg.c.get("boil") or {}
-            duration = float(b.get("duration_min") or 60)
-            remaining = duration - (time.time() - self.boil_clock_start) / 60.0
-            pending = []
-            for i, h in enumerate(b.get("stages") or b.get("hops") or []):
-                name = self.stage_name(h, i)
-                if f"b{i}" in self.hop_fired:
+            hops = b.get("stages") or b.get("hops") or []
+            elapsed = (time.time() - self.boil_clock_start) / 60.0
+            t0 = 0.0
+            for i, h in enumerate(hops):
+                dur = self.stage_minutes(h)
+                if dur <= 0:
                     continue
-                at = float(h.get("at_min") or 0)
-                pending.append((at, name, max(0.0, remaining - at)))
-            if not pending:
-                return None
-            pending.sort(key=lambda x: -x[0])
-            at, name, wait = pending[0]
-            temp = None
-            for i, h in enumerate(b.get("stages") or b.get("hops") or []):
-                if self.stage_name(h, i) == name:
+                if elapsed < t0 + dur:
                     try:
                         temp = float(h.get("temp") or 0) or None
                     except (TypeError, ValueError):
                         temp = None
-                    break
-            return {"name": name, "in_min": round(wait, 1), "at_min": at, "temp": temp}
+                    return {"name": self.stage_name(h, i), "in_min": round(t0 + dur - elapsed, 1),
+                            "temp": temp, "stage": i}
+                t0 += dur
+            return None
         return None
 
     # ---- profile
@@ -1232,10 +1245,15 @@ class Controller:
                     self.status = "waiting"
                 else:
                     self.status = "idle"
-        if self.ispindel:
+        if self.ispindel and app != "boil":
             self.alarm("fermentation_complete",
                        "gravity stable - fermentation looks complete" if self.fermentation_stable() else None)
             self.check_fg_target()
+        elif app == "boil":
+            self.alarm("fermentation_complete")
+            self.alarm("gravity_target")
+            self.alarm("using_ispindel_temp")
+            self.alarm("temp_blend_partial")
         self.check_hop_additions()
 
     async def boil_tick(self):
@@ -1561,8 +1579,7 @@ class Controller:
             "next_hop": self.next_hop(),
             "boil_remaining_min": (
                 None if self.boil_clock_start is None else
-                round(float((c.get("boil") or {}).get("duration_min") or 60)
-                      - (time.time() - self.boil_clock_start) / 60.0, 1)
+                round(self.stages_total_min() - (time.time() - self.boil_clock_start) / 60.0, 1)
             ),
         }
         for e in extras:

@@ -110,6 +110,11 @@ class Panel:
         self.eth_gw_edit = ""
         self.eth_mode_edit = "dhcp"
         self.fg_edit = "0"
+        self.mqtt_host_edit = ""
+        self.mqtt_user_edit = ""
+        self.mqtt_psk_edit = ""
+        self.mqtt_on_edit = True
+        self.web_psk_edit = ""
         self.rects = {}
         self.img = Image.new("RGB", (W, H), BG)
         self.draw = ImageDraw.Draw(self.img)
@@ -211,10 +216,12 @@ class Panel:
         self.rects["info"] = (300, 16, 360, 76)
         self.rects["helpbtn"] = (244, 16, 292, 76)
         self.rects["back"] = (24, 16, 160, 76)
-        self.rects["btn_wifi"] = (24, 400, 348, 478)
-        self.rects["btn_eth"] = (372, 400, 696, 478)
-        self.rects["btn_restart"] = (24, 500, 348, 578)
-        self.rects["btn_factory"] = (372, 500, 696, 578)
+        self.rects["btn_wifi"] = (24, 400, 348, 468)
+        self.rects["btn_eth"] = (372, 400, 696, 468)
+        self.rects["btn_mqtt"] = (24, 480, 348, 548)
+        self.rects["btn_web"] = (372, 480, 696, 548)
+        self.rects["btn_restart"] = (24, 560, 348, 628)
+        self.rects["btn_factory"] = (372, 560, 696, 628)
         self.rects["sure_yes"] = (80, 360, 340, 460)
         self.rects["sure_no"] = (380, 360, 640, 460)
         self.rects["wifi_ssid"] = (24, 120, 696, 188)
@@ -393,7 +400,9 @@ class Panel:
             self.rrect(self.rects["alarm"], RED, radius=12)
             self.text_c(self.rects["alarm"], str(msg)[:40], self.f_sm)
 
-        meas = st.get("control_temp") if st.get("control_source") in ("average", "ispindel") else st.get("fermenter_temp")
+        meas = st.get("fermenter_temp") if boil else (
+            st.get("control_temp") if st.get("control_source") in ("average", "ispindel") else st.get("fermenter_temp")
+        )
         self.text_c((24, 128, 696, 248), fmt_temp(meas) + "°", self.f_huge)
         src = st.get("control_source") or "probe"
         if boil:
@@ -401,13 +410,10 @@ class Panel:
             d.text((24, 250), (kl.upper() + " °C  CH1")[:28], font=self.f_h, fill=ORANGE)
             nh = st.get("next_hop") or {}
             left = st.get("boil_remaining_min")
-            hop_l = "staged timer: heat to setpoint" if left is None else f"boil {left} min left"
-            if nh.get("name"):
-                extra = f"  next {nh.get('name')}"
-                if nh.get("temp"):
-                    extra += f" {nh.get('temp'):g}°"
-                hop_l += extra + f" in {nh.get('in_min')}m"
-            d.text((24, 292), hop_l[:42], font=self.f_sm, fill=TEXT)
+            hop_l = "staged timer: heat to setpoint" if left is None else (
+                f"{nh.get('name')} {nh.get('in_min')}m left" if nh.get("name") else "stages done"
+            )
+            d.text((24, 292), str(hop_l)[:42], font=self.f_sm, fill=TEXT)
         else:
             tag = "AVG °C" if src == "average" else "ISP °C" if src == "ispindel" else "FERM °C"
             d.text((24, 250), tag, font=self.f_h, fill=MUTED)
@@ -646,6 +652,13 @@ class Panel:
         self.eth_ip_edit = e.get("address") or e.get("ip") or ""
         self.eth_mask_edit = e.get("netmask") or "255.255.255.0"
         self.eth_gw_edit = e.get("gateway") or ""
+        cfg = self.http("GET", "/api/config") or {}
+        m = cfg.get("mqtt") or {}
+        self.mqtt_host_edit = m.get("host") or ""
+        self.mqtt_user_edit = m.get("user") or ""
+        self.mqtt_psk_edit = ""
+        self.mqtt_on_edit = bool(m.get("enabled", True))
+        self.web_psk_edit = ""
         self.page = "info"
         self.dirty = True
 
@@ -687,10 +700,10 @@ class Panel:
             d.text((180, 28), "HELP", font=self.f_title, fill=TEXT)
             y = 100
             for para in (
-                "Beer fermentation chamber: fridge cools, heater warms, probe in the beer, probe in the air.",
-                "Beer mode holds wort at setpoint. Chamber mode holds air. Profile walks a temperature schedule. Off does nothing.",
-                "SG is hydrometer/iSpindel. Tap FG to set finishing gravity (0=off). Tap i for Wi-Fi, Ethernet, reset.",
-                "Not PID: hysteresis + compressor rest + coast. Never both outlets. Full setting help is on the web page ? buttons.",
+                "Two plants: CHAMBER (fridge + heater) or BOILER (kettle CH1, pump, element). They never run together.",
+                "Chamber: beer holds wort, chamber holds air, profile walks a schedule. SG/FG/iSpindel are chamber-only.",
+                "Boiler: no hydrometer. Staged timer sets kettle temp. Tap i for Wi-Fi, Ethernet, reset.",
+                "Not PID: hysteresis + rest + coast. Full setting help is on the web page ? buttons.",
             ):
                 line, words = "", para.split()
                 for w in words:
@@ -710,7 +723,7 @@ class Panel:
             self.rrect(self.rects["back"], CARD, radius=14)
             self.text_c(self.rects["back"], "DONE", self.f_sm)
             val = self._kbd_value()
-            shown = val if self.kbd_target != "psk" else ("*" * len(val))
+            shown = val if self.kbd_target not in ("psk", "mqtt_psk", "web_psk") else ("*" * len(val))
             d.text((24, 100), (self.kbd_target or "type")[:18], font=self.f_sm, fill=MUTED)
             d.text((24, 140), (shown or "_")[-28:], font=self.f_h, fill=TEXT)
             self._paint_keyboard(numeric=self.kbd_target in ("ip", "mask", "gw", "fg"))
@@ -744,6 +757,31 @@ class Panel:
             self.rrect(self.rects["eth_save"], ACCENT, radius=14)
             self.text_c(self.rects["eth_save"], "SAVE", self.f_btn)
             return
+        if self.page == "mqtt":
+            d.text((24, 90), "MQTT", font=self.f_h, fill=TEXT)
+            self.rrect(self.rects["eth_dhcp"], ACCENT if self.mqtt_on_edit else CARD, radius=14)
+            self.rrect(self.rects["eth_static"], CARD if self.mqtt_on_edit else CARD2, radius=14)
+            self.text_c(self.rects["eth_dhcp"], "ON", self.f_btn)
+            self.text_c(self.rects["eth_static"], "OFF", self.f_btn)
+            self.rrect(self.rects["wifi_ssid"], CARD2, radius=12)
+            d.text((40, 140), "Host  " + (self.mqtt_host_edit or "tap"), font=self.f_sm, fill=TEXT)
+            self.rrect(self.rects["eth_ip"], CARD2, radius=12)
+            d.text((40, 308), "User  " + (self.mqtt_user_edit or "tap"), font=self.f_sm, fill=TEXT)
+            self.rrect(self.rects["eth_mask"], CARD2, radius=12)
+            pk = "*" * len(self.mqtt_psk_edit) if self.mqtt_psk_edit else "tap to type"
+            d.text((40, 378), "Password  " + pk, font=self.f_sm, fill=TEXT)
+            self.rrect(self.rects["eth_save"], ACCENT, radius=14)
+            self.text_c(self.rects["eth_save"], "SAVE", self.f_btn)
+            return
+        if self.page == "webpw":
+            d.text((24, 90), "Web password", font=self.f_h, fill=TEXT)
+            d.text((24, 140), "Blank keeps the current password.", font=self.f_sm, fill=MUTED)
+            self.rrect(self.rects["wifi_psk"], CARD2, radius=12)
+            pk = "*" * len(self.web_psk_edit) if self.web_psk_edit else "tap to type"
+            d.text((40, 230), "Password  " + pk, font=self.f_sm, fill=TEXT)
+            self.rrect(self.rects["wifi_save"], ACCENT, radius=14)
+            self.text_c(self.rects["wifi_save"], "SAVE", self.f_btn)
+            return
         # info home
         proj = st.get("project") or {}
         d.text((24, 100), proj.get("name") or "Mr. Fermi", font=self.f_title, fill=TEXT)
@@ -761,6 +799,10 @@ class Panel:
         self.rrect(self.rects["btn_factory"], CARD2, radius=14)
         self.text_c(self.rects["btn_wifi"], "WI-FI", self.f_sm)
         self.text_c(self.rects["btn_eth"], "ETHERNET", self.f_sm)
+        self.rrect(self.rects["btn_mqtt"], CARD, radius=14)
+        self.rrect(self.rects["btn_web"], CARD, radius=14)
+        self.text_c(self.rects["btn_mqtt"], "MQTT", self.f_sm)
+        self.text_c(self.rects["btn_web"], "WEB", self.f_sm)
         self.text_c(self.rects["btn_restart"], "SW RESET", self.f_sm)
         self.text_c(self.rects["btn_factory"], "FACTORY", self.f_sm)
 
@@ -804,6 +846,8 @@ class Panel:
             "ssid": self.wifi_ssid_edit, "psk": self.wifi_psk_edit,
             "ip": self.eth_ip_edit, "mask": self.eth_mask_edit, "gw": self.eth_gw_edit,
             "fg": self.fg_edit,
+            "mqtt_host": self.mqtt_host_edit, "mqtt_user": self.mqtt_user_edit,
+            "mqtt_psk": self.mqtt_psk_edit, "web_psk": self.web_psk_edit,
         }.get(t, "")
 
     def _kbd_set(self, val):
@@ -820,6 +864,14 @@ class Panel:
             self.eth_gw_edit = val
         elif t == "fg":
             self.fg_edit = val
+        elif t == "mqtt_host":
+            self.mqtt_host_edit = val
+        elif t == "mqtt_user":
+            self.mqtt_user_edit = val
+        elif t == "mqtt_psk":
+            self.mqtt_psk_edit = val
+        elif t == "web_psk":
+            self.web_psk_edit = val
 
     def on_info_tap(self, x, y):
         if self.page == "sure":
@@ -936,11 +988,66 @@ class Panel:
                 self.page = "info"
                 self.dirty = True
             return
+        if self.page == "mqtt":
+            if self.hit("eth_dhcp", x, y):
+                self.mqtt_on_edit = True
+                self.dirty = True
+                return
+            if self.hit("eth_static", x, y):
+                self.mqtt_on_edit = False
+                self.dirty = True
+                return
+            if self.hit("wifi_ssid", x, y):
+                self.kbd_target = "mqtt_host"
+                self.page = "kbd"
+                self.dirty = True
+                return
+            if self.hit("eth_ip", x, y):
+                self.kbd_target = "mqtt_user"
+                self.page = "kbd"
+                self.dirty = True
+                return
+            if self.hit("eth_mask", x, y):
+                self.kbd_target = "mqtt_psk"
+                self.page = "kbd"
+                self.dirty = True
+                return
+            if self.hit("eth_save", x, y):
+                body = {"mqtt": {"enabled": self.mqtt_on_edit, "host": self.mqtt_host_edit,
+                                 "user": self.mqtt_user_edit}}
+                if self.mqtt_psk_edit:
+                    body["mqtt"]["password"] = self.mqtt_psk_edit
+                self.http("POST", "/api/config", body)
+                self.show_toast("MQTT saved")
+                self.page = "info"
+                self.dirty = True
+            return
+        if self.page == "webpw":
+            if self.hit("wifi_psk", x, y):
+                self.kbd_target = "web_psk"
+                self.page = "kbd"
+                self.dirty = True
+                return
+            if self.hit("wifi_save", x, y):
+                body = {"web": {}}
+                if self.web_psk_edit:
+                    body["web"]["password"] = self.web_psk_edit
+                self.http("POST", "/api/config", body)
+                self.show_toast("Web saved")
+                self.page = "info"
+                self.dirty = True
+            return
         if self.hit("btn_wifi", x, y):
             self.page = "wifi"
             self.dirty = True
         elif self.hit("btn_eth", x, y):
             self.page = "eth"
+            self.dirty = True
+        elif self.hit("btn_mqtt", x, y):
+            self.page = "mqtt"
+            self.dirty = True
+        elif self.hit("btn_web", x, y):
+            self.page = "webpw"
             self.dirty = True
         elif self.hit("btn_restart", x, y):
             self.sure_kind = "restart"

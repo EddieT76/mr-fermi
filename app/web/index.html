@@ -57,8 +57,9 @@ summary{display:flex;align-items:center;gap:8px}
   <span class="lbl" id="upd"></span>
 </header>
 <nav class="apps">
-  <button type="button" id="appFerm" class="appbtn on" onclick="setApp('chamber')">🍺 Fermentation chamber</button>
-  <button type="button" id="appBoil" class="appbtn boil" onclick="setApp('boil')">🔥 Wort boiler</button>
+  <button type="button" id="appFerm" class="appbtn on" onclick="nav('chamber')">🍺 Fermentation chamber</button>
+  <button type="button" id="appBoil" class="appbtn boil" onclick="nav('boil')">🔥 Wort boiler</button>
+  <button type="button" id="appCfg" class="appbtn" onclick="nav('config')">⚙ Config</button>
 </nav>
 <main>
   <div id="dryrun" class="banner" style="display:none">⚠️ <b>Dry run</b>: relays are NOT being driven. Turn it off under Relays once the plug-in box wiring is checked.</div>
@@ -133,8 +134,9 @@ summary{display:flex;align-items:center;gap:8px}
     </div>
   </div>
 
-  <h2>Configuration <button class="hbtn" onclick="help('overview')">?</button></h2>
+  <h2 id="cfgH">Configuration <button class="hbtn" onclick="help('overview')">?</button></h2>
   <form id="cfg" onsubmit="return false">
+  <div id="cfgPlant">
   <details class="cfg-ch" open><summary><span>Batch &amp; control</span> <button type="button" class="hbtn" onclick="event.preventDefault();event.stopPropagation();help('batch')">?</button></summary><div class="fields">
     <label>Batch name<input data-k="batch_name"></label>
     <label>Hysteresis °C (cool start)<input data-k="hysteresis" type="number" step="0.05"></label>
@@ -213,13 +215,12 @@ summary{display:flex;align-items:center;gap:8px}
     <label>Element Shelly id (ch 4 = 3)<input data-k="boil.heater_channel" type="number" min="0" max="3"></label>
     <label><input data-k="boil.pump" type="checkbox"> Pump on in boil mode</label>
     <label><input data-k="boil.pump_with_heat" type="checkbox"> Pump follows element</label>
-    <label>Boil length min (staged timer)<input data-k="boil.duration_min" type="number" step="1"></label>
   </div>
-  <div class="lbl">Staged timer uses <b>minutes remaining</b>. Each stage has a <b>temp °C</b> (kettle setpoint when that stage hits; 0 = leave setpoint). Tick <b>Custom label</b> or leave Stage 1, 2…</div>
-  <table><thead><tr><th>At min left</th><th>Temp °C</th><th>Custom label</th><th>Label</th><th></th></tr></thead><tbody id="hops"></tbody></table>
+  <div class="lbl">Staged timer is <b>sequential</b>: each stage’s hold starts when the previous stage ends. Set hold minutes and temp (0 = don’t change setpoint). Custom label optional.</div>
+  <table><thead><tr><th>Hold min</th><th>Temp °C</th><th>Custom label</th><th>Label</th><th></th></tr></thead><tbody id="hops"></tbody></table>
   <div class="row" style="margin-top:8px"><button onclick="addStage()">+ stage</button></div>
   <div class="lbl">Mode <b>Wort boiler</b> uses PT100 <b>CH1</b> as the kettle probe. Shelly Pro 4PM: id 0/1 stay fridge/heater; id <b>2</b> = faceplate channel 3 pump; id <b>3</b> = channel 4 element. Chamber outlets are forced off. Needs Relays backend Shelly and a shared host. Kill at max °C latches until Clear alarms.</div></details>
-  <details><summary><span>iSpindel</span> <button type="button" class="hbtn" onclick="event.preventDefault();event.stopPropagation();help('ispindel')">?</button></summary><div class="fields">
+  <details class="cfg-ch"><summary><span>iSpindel</span> <button type="button" class="hbtn" onclick="event.preventDefault();event.stopPropagation();help('ispindel')">?</button></summary><div class="fields">
     <label>Name (blank = any)<input data-k="ispindel.name"></label>
     <label>Gravity unit<select data-k="ispindel.gravity_unit"><option>SG</option><option>P</option></select></label>
     <label><input data-k="ispindel.temp_backup" type="checkbox"> Use iSpindel temp if probe fails</label>
@@ -228,8 +229,11 @@ summary{display:flex;align-items:center;gap:8px}
     <label>Max age (s)<input data-k="ispindel.max_age_s" type="number"></label>
     <label>Stable for (h)<input data-k="ispindel.fg_stable_hours" type="number"></label>
     <label>Stable Δ SG<input data-k="ispindel.fg_stable_delta" type="number" step="0.0005"></label>
-  </div><div class="lbl">iSpindel: MQTT to the broker below, or HTTP → this panel, path <code>/ispindel</code>, port 8080.</div></details>
-  <details><summary><span>MQTT / Home Assistant</span> <button type="button" class="hbtn" onclick="event.preventDefault();event.stopPropagation();help('mqtt')">?</button></summary><div class="fields">
+  </div><div class="lbl">iSpindel: MQTT to the broker on the Config page, or HTTP → this panel, path <code>/ispindel</code>, port 8080.</div></details>
+  </div>
+  <div id="uiConfig" style="display:none">
+  <h2>Config</h2>
+  <details open><summary><span>MQTT / Home Assistant</span> <button type="button" class="hbtn" onclick="event.preventDefault();event.stopPropagation();help('mqtt')">?</button></summary><div class="fields">
     <label><input data-k="mqtt.enabled" type="checkbox"> Enabled</label>
     <label>Host<input data-k="mqtt.host"></label><label>Port<input data-k="mqtt.port" type="number"></label>
     <label>User<input data-k="mqtt.user"></label><label>Password<input data-k="mqtt.password" type="password"></label>
@@ -250,6 +254,7 @@ summary{display:flex;align-items:center;gap:8px}
   <details><summary><span>Web</span> <button type="button" class="hbtn" onclick="event.preventDefault();event.stopPropagation();help('web')">?</button></summary><div class="fields">
     <label>Web password (blank = none)<input data-k="web.password" type="password"></label>
   </div></details>
+  </div>
   <div class="row"><button class="pri" onclick="saveCfg()">Save configuration</button><span class="lbl" id="logs"></span></div>
   </form>
 
@@ -262,11 +267,11 @@ summary{display:flex;align-items:center;gap:8px}
 <div id="toast"></div>
 <script>
 const $=id=>document.getElementById(id), val=id=>$(id).value;
-let S={}, C={}, H=[];
+let S={}, C={}, H=[], PAGE='';
 const f1=v=>v==null?'–':(+v).toFixed(1)+'°';
 const HELP={
 overview:{t:'Mr. Fermi',b:`<p>Two separate UIs on one panel. Top buttons: <b>Fermentation chamber</b> or <b>Wort boiler</b>. They are <b>mutually exclusive</b> — fridge/heater never run with pump/element. Switching plants turns the other off immediately.</p>
-<p>Chamber: a fridge plus heater around the fermenter (BrewPi-style). Boiler: CH1 in the kettle, Shelly PM4 ch 3 pump / ch 4 element, hop timer.</p>
+<p>Chamber: a fridge plus heater around the fermenter (BrewPi-style). Boiler: CH1 kettle, Shelly PM4 ch 3 pump / ch 4 element, staged timer. No iSpindel in boiler mode.</p>
 <p>The panel keeps running if Home Assistant is down. MQTT is optional.</p>
 <p class="lbl">Tap <b>?</b> on each section. Header pills: status, plant, MQTT, Wi-Fi, Ethernet.</p>`},
 probe:{t:'Fermenter probe',b:`<p>Thermowell / PT100 in the beer (CH1). In <b>Beer</b> and <b>Profile</b> this is what the fridge and heater chase (unless you blend iSpindel temp).</p>
@@ -354,7 +359,7 @@ boil:{t:'Wort boiler',b:`<p>Second controller mode. Put the kettle PT100 on <b>C
 <li>Pump is a checkbox (or glass PUMP). Optional “pump follows element”.</li>
 <li>≥ max °C (108) latches <b>boil runaway</b>, kills element and pump, MQTT <code>fermenter/alarm/boil_runaway</code>. Clear alarms to resume.</li>
 <li>No CH1 reading → element and pump off.</li>
-<li><b>Staged timer</b> — minutes remaining. Each stage has <b>temp °C</b> (becomes the kettle setpoint when that stage hits; 0 leaves it). + stage; tick <b>Custom label</b> or Stage 1, 2…. Clock starts at CH1 setpoint or Start staged timer.</li>
+<li><b>Staged timer</b> — sequential holds. Stage 2 starts when stage 1’s minutes are up. Each row: hold min + temp °C (0 = don’t change setpoint) + optional custom label.</li>
 </ul>`},
 ispindel:{t:'iSpindel / GravityMon',b:`<p>Floating hydrometer in the beer. HTTP POST to <code>/ispindel</code> on port 8080, or MQTT on the topic below.</p>
 <ul>
@@ -387,15 +392,19 @@ async function api(path,body){const r=await fetch(path,body?{method:'POST',heade
 const ago=ts=>{if(!ts)return '';const s=Date.now()/1000-ts;return s<120?`${s|0}s`:s<7200?`${s/60|0}m`:`${s/3600|0}h`};
 function render(){
   const boil=(S.app||S.mode)==='boil';
-  document.body.classList.toggle('app-boil', boil);
-  $('appFerm').classList.toggle('on', !boil);
-  $('appBoil').classList.toggle('on', boil);
-  $('uiChamber').style.display=boil?'none':'block';
-  $('uiBoil').style.display=boil?'block':'none';
-  document.querySelectorAll('.cfg-ch').forEach(el=>el.style.display=boil?'none':'block');
-  document.querySelectorAll('.cfg-boil').forEach(el=>el.style.display=boil?'block':'none');
-  $('batch').textContent=boil?'Wort boiler':(S.batch_name||'Fermenter');
-  $('h1').firstChild.textContent=boil?'🔥 ':'🍺 ';
+  const page=PAGE||(boil?'boil':'chamber');
+  document.body.classList.toggle('app-boil', boil && page!=='config');
+  $('appFerm').classList.toggle('on', page==='chamber');
+  $('appBoil').classList.toggle('on', page==='boil');
+  if($('appCfg'))$('appCfg').classList.toggle('on', page==='config');
+  $('uiChamber').style.display=page==='chamber'?'block':'none';
+  $('uiBoil').style.display=page==='boil'?'block':'none';
+  if($('uiConfig'))$('uiConfig').style.display=page==='config'?'block':'none';
+  if($('cfgPlant'))$('cfgPlant').style.display=page==='config'?'none':'block';
+  document.querySelectorAll('.cfg-ch').forEach(el=>el.style.display=(page==='chamber')?'block':'none');
+  document.querySelectorAll('.cfg-boil').forEach(el=>el.style.display=(page==='boil')?'block':'none');
+  $('batch').textContent=page==='config'?'Config':(boil?'Wort boiler':(S.batch_name||'Fermenter'));
+  $('h1').firstChild.textContent=page==='config'?'⚙ ':boil?'🔥 ':'🍺 ';
   const st=$('status');st.textContent=S.status;st.className='pill '+(S.status||'').split(':')[0];
   $('mode').textContent=boil?'wort boiler':('mode: '+S.mode);$('mqtt').textContent=S.mqtt_connected?'MQTT ✓':'MQTT ✗';
   const w=S.wifi||{};
@@ -407,7 +416,7 @@ function render(){
   const ho=S.hold;
   if(ho&&ho.reason){const rs=ho.remaining_s|0;const m=rs>0?Math.max(1,Math.ceil(rs/60))+' min left': '';$('hold').style.display='block';$('hold').innerHTML='⏳ <b>'+ho.reason+'</b>'+(m?(' — '+m):'');}
   else $('hold').style.display='none';
-  if($('mutex')){$('mutex').style.display='block';$('mutex').innerHTML=boil?'🔒 Fermentation chamber is locked off — wort boiler only.':'🔒 Wort boiler is locked off — fermentation chamber only.';}
+  if($('mutex')){$('mutex').style.display=page==='config'?'none':'block';if(page!=='config')$('mutex').innerHTML=boil?'🔒 Fermentation chamber is locked off — wort boiler only.':'🔒 Wort boiler is locked off — fermentation chamber only.';}
   $('ferm').textContent=f1(S.fermenter_temp);
   const src=S.control_source||'probe';
   $('fermlbl').innerHTML=(src==='average'?'Measuring (average)':src==='ispindel'?'Measuring (iSpindel)':'Fermenter probe')+" <button class=\"hbtn\" onclick=\"help('probe')\">?</button>";
@@ -449,7 +458,7 @@ function render(){
   document.querySelectorAll('.man').forEach(b=>b.disabled=S.mode!='manual');
   if(document.activeElement!==$('c_fg'))$('c_fg').value=S.fg_target??0;
   const nh=S.next_hop;const left=S.boil_remaining_min;
-  if($('hopHint'))$('hopHint').textContent=!boil?'':(left==null?'Staged timer: waiting for kettle at setpoint':('Boil '+left+' min left'+(nh?(' — next: '+nh.name+' in '+nh.in_min+' min'):'')));
+  if($('hopHint'))$('hopHint').textContent=!boil?'':(left==null?'Staged timer: waiting for kettle at setpoint':(nh?('Now: '+nh.name+(nh.temp!=null?(' '+nh.temp+'°'):'')+' — '+nh.in_min+' min left in this stage'):'Staged timer finished'));
   const a=Object.entries(S.alarms||{});const ah=a.length?a.map(([k,m])=>`<div class="alarm">⚠ ${m}</div>`).join(''):'<span class="lbl">none</span>';
   $('alarms').innerHTML=ah;if($('alarmsB'))$('alarmsB').innerHTML=ah;
   $('events').innerHTML=(S.events||[]).map(e=>`<div class="ev">${new Date(e.ts*1000).toLocaleString()} — ${e.msg}</div>`).join('');
@@ -462,7 +471,12 @@ function setSp(){ctl({setpoint:+val('c_sp')})}
 function setApp(a){
   if(a==='boil'&&(S.cooling||S.heating)&&!confirm('Turn the fermentation chamber OFF and enable the wort boiler? They cannot run together.'))return;
   if(a==='chamber'&&(S.pump||S.kettle)&&!confirm('Turn the wort boiler OFF and enable the fermentation chamber? They cannot run together.'))return;
+  PAGE=a;
   ctl({app:a});
+}
+function nav(p){
+  if(p==='config'){PAGE='config';render();return;}
+  setApp(p);
 }
 $('c_mode').onchange=()=>ctl({mode:val('c_mode')});
 async function manual(o,on){S=await api('/api/manual',{outlet:o,on});render()}
@@ -487,16 +501,17 @@ function addStep(){$('steps').insertAdjacentHTML('beforeend',`<tr><td>+</td><td>
 function stageRow(h,n){
   const custom=h.custom===true||(h.custom!==false&&!!(h.name||h.label));
   const name=h.name||h.label||'';
+  const mins=h.minutes??h.at_min??15;
   const temp=h.temp??100;
-  return `<tr><td><input type="number" data-s="at" step="1" value="${h.at_min??0}"></td><td><input type="number" data-s="temp" step="0.5" value="${temp}"></td><td><input type="checkbox" data-s="custom"${custom?' checked':''} onchange="togStage(this)"></td><td><input data-s="name" value="${name}" placeholder="Stage ${n+1}" ${custom?'':'disabled'}></td><td><button onclick="this.closest('tr').remove()">✕</button></td></tr>`;
+  return `<tr><td><input type="number" data-s="at" step="1" min="0" value="${mins}"></td><td><input type="number" data-s="temp" step="0.5" value="${temp}"></td><td><input type="checkbox" data-s="custom"${custom?' checked':''} onchange="togStage(this)"></td><td><input data-s="name" value="${name}" placeholder="Stage ${n+1}" ${custom?'':'disabled'}></td><td><button onclick="this.closest('tr').remove()">✕</button></td></tr>`;
 }
 function togStage(el){const inp=el.closest('tr').querySelector('[data-s=name]');inp.disabled=!el.checked;if(el.checked)inp.focus()}
-function addStage(){$('hops').insertAdjacentHTML('beforeend',stageRow({at_min:60,temp:100,custom:false,name:''},$('hops').rows.length))}
+function addStage(){$('hops').insertAdjacentHTML('beforeend',stageRow({minutes:15,temp:100,custom:false,name:''},$('hops').rows.length))}
 async function saveCfg(){
   const p={};
   document.querySelectorAll('[data-k]').forEach(el=>{let v=el.type=='checkbox'?el.checked:el.value;if(el.type=='number')v=+v;put(p,el.dataset.k,v)});
   p.profile={steps:[...$('steps').rows].map(r=>{const i=r.querySelectorAll('input');return{temp:+i[0].value,hours:+i[1].value,ramp_hours:+i[2].value,hop:i[3].value,hop_min:+i[4].value||0}})};
-  p.boil=p.boil||{};p.boil.stages=[...$('hops').rows].map(r=>{const at=r.querySelector('[data-s=at]');const tp=r.querySelector('[data-s=temp]');const c=r.querySelector('[data-s=custom]');const t=r.querySelector('[data-s=name]');return{at_min:+at.value,temp:+tp.value,custom:!!c.checked,name:t.value}});p.boil.hops=p.boil.stages;
+  p.boil=p.boil||{};p.boil.stages=[...$('hops').rows].map(r=>{const at=r.querySelector('[data-s=at]');const tp=r.querySelector('[data-s=temp]');const c=r.querySelector('[data-s=custom]');const t=r.querySelector('[data-s=name]');return{minutes:+at.value,temp:+tp.value,custom:!!c.checked,name:t.value}});p.boil.hops=p.boil.stages;
   p.modbus.sensors={};[...$('sensors').rows].forEach(r=>{
     const s={};r.querySelectorAll('input').forEach(i=>{
       if(i.dataset.s==='enabled')s.enabled=i.checked;
