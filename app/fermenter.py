@@ -43,7 +43,7 @@ try:
 except Exception:  # pragma: no cover
     mqtt = None
 
-VERSION = "0.2.23"
+VERSION = "0.2.24"
 FACTORY_PIN = "1988"
 PROJECT_URL = "https://github.com/EddieT76/mr-fermi"
 log = logging.getLogger("fermenter")
@@ -1786,6 +1786,19 @@ def set_mode(ctrl, mode):
     ctrl.cfg.update(patch)
 
 
+async def isolate_plant(ctrl, app):
+    """Mutually exclusive: chamber fridge/heater XOR boiler pump/element."""
+    if app == "boil":
+        await ctrl.fridge.set(False, "mutex: chamber off")
+        await ctrl.heater.set(False, "mutex: chamber off")
+    else:
+        await ctrl.pump.set(False, "mutex: boiler off")
+        await ctrl.kettle.set(False, "mutex: boiler off")
+        if ctrl.boil_clock_start is not None:
+            ctrl.boil_clock_start = None
+            ctrl.save_state()
+
+
 def set_app(ctrl, app):
     app = "boil" if str(app).strip().lower() == "boil" else "chamber"
     if app == "boil":
@@ -1868,16 +1881,27 @@ def make_app(ctrl: Controller):
                 set_mode(ctrl, d["mode"])
             if "app" in d:
                 set_app(ctrl, d["app"])
+            plant = ctrl.cfg.c.get("app") or "chamber"
+            if "app" in d or "mode" in d:
+                await isolate_plant(ctrl, plant)
+            if plant != "boil" and d.get("pump"):
+                return web.json_response({"error": "wort boiler is locked while the fermentation chamber is on"}, status=400)
+            if plant == "boil" and d.get("profile") == "start":
+                return web.json_response({"error": "chamber is locked while the wort boiler is on"}, status=400)
             if "boil_setpoint" in d:
                 ctrl.cfg.update({"boil": {"setpoint": float(d["boil_setpoint"])}})
             if "pump" in d:
                 ctrl.cfg.update({"boil": {"pump": bool(d["pump"])}})
             if d.get("profile") == "start":
+                set_app(ctrl, "chamber")
+                await isolate_plant(ctrl, "chamber")
                 ctrl.hop_fired = {k for k in ctrl.hop_fired if not str(k).startswith("p")}
-                ctrl.cfg.update({"profile": {"start": time.time()}, "mode": "profile"})
+                ctrl.cfg.update({"profile": {"start": time.time()}, "mode": "profile", "app": "chamber", "chamber_mode": "profile"})
             elif d.get("profile") == "stop":
                 ctrl.cfg.update({"profile": {"start": None}})
             if d.get("boil_timer") == "start":
+                if plant != "boil":
+                    return web.json_response({"error": "wort boiler is locked while the fermentation chamber is on"}, status=400)
                 ctrl.boil_clock_start = time.time()
                 ctrl.hop_fired = {k for k in ctrl.hop_fired if not str(k).startswith("b")}
                 ctrl.save_state()
@@ -1894,6 +1918,8 @@ def make_app(ctrl: Controller):
     async def post_manual(request):
         """Manual mode only: {"outlet":"fridge","on":true}"""
         d = await request.json()
+        if (ctrl.cfg.c.get("app") or "chamber") == "boil":
+            return web.json_response({"error": "chamber is locked while the wort boiler is on"}, status=400)
         if ctrl.cfg.c["mode"] != "manual":
             return web.json_response({"error": "switch to manual mode first"}, status=400)
         o = ctrl.fridge if d.get("outlet") == "fridge" else ctrl.heater

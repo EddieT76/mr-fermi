@@ -62,6 +62,7 @@ summary{display:flex;align-items:center;gap:8px}
 </nav>
 <main>
   <div id="dryrun" class="banner" style="display:none">⚠️ <b>Dry run</b>: relays are NOT being driven. Turn it off under Relays once the plug-in box wiring is checked.</div>
+  <div id="mutex" class="banner" style="display:none"></div>
   <div id="hold" class="banner" style="display:none"></div>
   <div id="uiChamber">
   <div class="grid">
@@ -264,7 +265,7 @@ const $=id=>document.getElementById(id), val=id=>$(id).value;
 let S={}, C={}, H=[];
 const f1=v=>v==null?'–':(+v).toFixed(1)+'°';
 const HELP={
-overview:{t:'Mr. Fermi',b:`<p>Two separate UIs on one panel. Top buttons: <b>Fermentation chamber</b> or <b>Wort boiler</b>. They never run together — fridge/heater off in the boiler, pump/element off in the chamber.</p>
+overview:{t:'Mr. Fermi',b:`<p>Two separate UIs on one panel. Top buttons: <b>Fermentation chamber</b> or <b>Wort boiler</b>. They are <b>mutually exclusive</b> — fridge/heater never run with pump/element. Switching plants turns the other off immediately.</p>
 <p>Chamber: a fridge plus heater around the fermenter (BrewPi-style). Boiler: CH1 in the kettle, Shelly PM4 ch 3 pump / ch 4 element, hop timer.</p>
 <p>The panel keeps running if Home Assistant is down. MQTT is optional.</p>
 <p class="lbl">Tap <b>?</b> on each section. Header pills: status, plant, MQTT, Wi-Fi, Ethernet.</p>`},
@@ -406,6 +407,7 @@ function render(){
   const ho=S.hold;
   if(ho&&ho.reason){const rs=ho.remaining_s|0;const m=rs>0?Math.max(1,Math.ceil(rs/60))+' min left': '';$('hold').style.display='block';$('hold').innerHTML='⏳ <b>'+ho.reason+'</b>'+(m?(' — '+m):'');}
   else $('hold').style.display='none';
+  if($('mutex')){$('mutex').style.display='block';$('mutex').innerHTML=boil?'🔒 Fermentation chamber is locked off — wort boiler only.':'🔒 Wort boiler is locked off — fermentation chamber only.';}
   $('ferm').textContent=f1(S.fermenter_temp);
   const src=S.control_source||'probe';
   $('fermlbl').innerHTML=(src==='average'?'Measuring (average)':src==='ispindel'?'Measuring (iSpindel)':'Fermenter probe')+" <button class=\"hbtn\" onclick=\"help('probe')\">?</button>";
@@ -457,7 +459,11 @@ async function ctl(b){S=await api('/api/control',b);render();toast('OK')}
 function nudge(d){$('c_sp').value=(+val('c_sp')+d).toFixed(1)}
 function nudgeK(d){$('c_ksp').value=(+val('c_ksp')+d).toFixed(1)}
 function setSp(){ctl({setpoint:+val('c_sp')})}
-function setApp(a){ctl({app:a})}
+function setApp(a){
+  if(a==='boil'&&(S.cooling||S.heating)&&!confirm('Turn the fermentation chamber OFF and enable the wort boiler? They cannot run together.'))return;
+  if(a==='chamber'&&(S.pump||S.kettle)&&!confirm('Turn the wort boiler OFF and enable the fermentation chamber? They cannot run together.'))return;
+  ctl({app:a});
+}
 $('c_mode').onchange=()=>ctl({mode:val('c_mode')});
 async function manual(o,on){S=await api('/api/manual',{outlet:o,on});render()}
 async function resync(o,on){if(!confirm(`Mark ${o} as ${on?'ON':'OFF'} without pulsing?`))return;S=await api('/api/resync',{outlet:o,on});render();toast('resynced')}
