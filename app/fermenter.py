@@ -47,7 +47,7 @@ try:
 except Exception:  # pragma: no cover
     mqtt = None
 
-VERSION = "0.2.33"
+VERSION = "0.2.34"
 FACTORY_PIN = "1988"
 PROJECT_URL = "https://github.com/EddieT76/mr-fermi"
 log = logging.getLogger("fermenter")
@@ -345,13 +345,12 @@ def _digest_challenge_from_error(err):
     return ch
 
 
-def _shelly_digest_header(user, password, method, uri, challenge):
+def _shelly_digest_header(user, password, method, uri, challenge, nc="00000001"):
     """RFC 7616 SHA-256 digest. Pro/Plus reject Basic (Unsupported auth type)."""
     realm = challenge.get("realm") or ""
     nonce = challenge.get("nonce") or ""
     qop = (challenge.get("qop") or "auth").split(",")[0].strip() or "auth"
     algo = (challenge.get("algorithm") or "SHA-256").upper().replace("SHA256", "SHA-256")
-    nc = "00000001"
     cnonce = secrets.token_hex(8)
     if "SHA-256" in algo or "SHA256" in algo:
         digest = lambda s: hashlib.sha256(s.encode("utf-8")).hexdigest()
@@ -368,45 +367,95 @@ def _shelly_digest_header(user, password, method, uri, challenge):
     )
 
 
+_SHELLY_AUTH = {}
+_SHELLY_BACKOFF = 0.0
+
+
+def _shelly_host_key(url):
+    try:
+        return (urllib.parse.urlparse(url).netloc or "").lower()
+    except Exception:
+        return url
+
+
 def _shelly_request(url, user, pw, gen="2"):
-    """GET url. Gen2 uses SHA-256 digest (no Basic). Returns (status, body)."""
+    """GET url. Gen2 SHA-256 digest, cached so we do not 401+retry every call (429)."""
+    global _SHELLY_BACKOFF
+    now = time.time()
+    if now < _SHELLY_BACKOFF:
+        return 429, b""
+
     def _open(request):
         try:
             return urllib.request.urlopen(request, timeout=4)
         except urllib.error.HTTPError as e:
             return e
 
-    req = urllib.request.Request(url, method="GET")
-    user = (user or "").strip()
-    pw = pw or ""
-    if str(gen) == "1" and (user or pw):
-        token = base64.b64encode(f"{user}:{pw}".encode()).decode()
-        req.add_header("Authorization", "Basic " + token)
-    resp = _open(req)
-    status = getattr(resp, "status", None) or getattr(resp, "code", 0) or 0
-    if status == 401 and str(gen) != "1" and pw:
-        ch = _digest_challenge_from_error(resp)
+    def _status(resp):
+        return getattr(resp, "status", None) or getattr(resp, "code", 0) or 0
+
+    def _read_close(resp):
+        try:
+            body = resp.read(4096)
+        except Exception:
+            body = b""
         try:
             resp.close()
         except Exception:
             pass
-        if not ch.get("nonce"):
-            return 401, b""
-        who = user or "admin"
-        parsed = urllib.parse.urlparse(url)
-        uri = parsed.path + (("?" + parsed.query) if parsed.query else "")
-        req2 = urllib.request.Request(url, method="GET")
-        req2.add_header("Authorization", _shelly_digest_header(who, pw, "GET", uri, ch))
-        resp = _open(req2)
-        status = getattr(resp, "status", None) or getattr(resp, "code", 0) or 0
-    try:
-        body = resp.read(4096)
-    except Exception:
-        body = b""
-    try:
-        resp.close()
-    except Exception:
-        pass
+        return body
+
+    user = (user or "").strip()
+    pw = pw or ""
+    gen = str(gen)
+    parsed = urllib.parse.urlparse(url)
+    uri = parsed.path + (("?" + parsed.query) if parsed.query else "")
+    who = user or "admin"
+    key = _shelly_host_key(url)
+
+    def send(digest_ch=None, nc="00000001"):
+        req = urllib.request.Request(url, method="GET")
+        if gen == "1" and (user or pw):
+            token = base64.b64encode(f"{user}:{pw}".encode()).decode()
+            req.add_header("Authorization", "Basic " + token)
+        elif digest_ch and pw:
+            req.add_header("Authorization", _shelly_digest_header(who, pw, "GET", uri, digest_ch, nc))
+        return _open(req)
+
+    resp = None
+    status = 0
+    cached = _SHELLY_AUTH.get(key) if gen != "1" and pw else None
+    if cached and cached.get("ch"):
+        cached["nc"] = int(cached.get("nc") or 0) + 1
+        resp = send(cached["ch"], f"{cached['nc']:08x}")
+        status = _status(resp)
+        if status == 401:
+            ch = _digest_challenge_from_error(resp)
+            _read_close(resp)
+            if ch.get("nonce"):
+                _SHELLY_AUTH[key] = {"ch": ch, "nc": 1}
+                resp = send(ch, "00000001")
+                status = _status(resp)
+            else:
+                _SHELLY_AUTH.pop(key, None)
+                return 401, b""
+    else:
+        resp = send()
+        status = _status(resp)
+        if status == 401 and gen != "1" and pw:
+            ch = _digest_challenge_from_error(resp)
+            _read_close(resp)
+            if not ch.get("nonce"):
+                return 401, b""
+            _SHELLY_AUTH[key] = {"ch": ch, "nc": 1}
+            resp = send(ch, "00000001")
+            status = _status(resp)
+    if status == 429:
+        _SHELLY_BACKOFF = time.time() + 45
+        _SHELLY_AUTH.pop(key, None)
+    elif status == 401:
+        _SHELLY_AUTH.pop(key, None)
+    body = _read_close(resp) if resp is not None else b""
     return status, body
 
 
@@ -564,7 +613,7 @@ class Controller:
             self.heater = ToggleOutlet("heater", GPIO(r["gpio_base"], r["heater_gpio"], r["active_high"]), self)
         self.pump = ToggleOutlet("pump", None, self)
         self.kettle = ToggleOutlet("kettle", None, self)
-        self.shelly_link = {"ok": False, "host": "", "model": "", "error": "not probed", "ts": 0}
+        self.shelly_link = {"ok": False, "reachable": False, "host": "", "model": "", "error": "not probed", "ts": 0}
         self.hop_fired = set()
         self.boil_clock_start = None
         self.load_state()
@@ -617,15 +666,21 @@ class Controller:
         log.info(msg)
         self.events.appendleft({"ts": time.time(), "msg": msg})
 
-    def note_shelly(self, ok, error="", model=""):
+    def note_shelly(self, ok, error="", model="", reachable=None):
         r = self.cfg.c.get("relays") or {}
         host = (r.get("shelly_host") or "").strip()
         err = "" if ok else (error or "offline")
-        if "password" in err.lower() or "authorization" in err.lower():
+        low = err.lower()
+        if "password" in low or "authorization" in low:
             err = "login failed"
+        elif "429" in err:
+            err = "rate limited — backing off"
         prev = getattr(self, "shelly_link", None) or {}
+        if reachable is None:
+            reachable = bool(ok) or bool(prev.get("reachable"))
         self.shelly_link = {
             "ok": bool(ok),
+            "reachable": bool(reachable),
             "host": host,
             "model": model or prev.get("model") or "",
             "error": err[:80],
@@ -633,37 +688,35 @@ class Controller:
         }
 
     def probe_shelly(self):
-        """Non-destructive GetDeviceInfo. Never logs the password."""
+        """GetDeviceInfo has no auth — proves the Pro is on the LAN. Never logs the password."""
         r = self.cfg.c.get("relays") or {}
         host = (r.get("shelly_host") or "").strip()
         if not host:
-            self.note_shelly(False, "no host")
+            self.note_shelly(False, "no host", reachable=False)
             return
         base = host if host.startswith(("http://", "https://")) else "http://" + host
-        url = base.rstrip("/") + "/rpc/Switch.Get?id=0"
-        gen = "1" if str(r.get("shelly_gen") or "2") == "1" and (r.get("shelly_model") or "") == "1" else "2"
-        user = (r.get("shelly_user") or "").strip()
-        pw = r.get("shelly_password") or ""
+        url = base.rstrip("/") + "/rpc/Shelly.GetDeviceInfo"
         try:
-            status, body = _shelly_request(url, user, pw, gen)
+            status, body = _shelly_request(url, "", "", "2")
         except Exception as e:
-            self.note_shelly(False, str(e))
+            self.note_shelly(False, str(e), reachable=False)
             return
-        if status == 401:
-            self.note_shelly(False, "login failed")
+        if status == 429:
+            prev_ok = bool((getattr(self, "shelly_link", None) or {}).get("ok"))
+            self.note_shelly(prev_ok, "HTTP 429", reachable=True)
             return
         if status >= 400 or not body:
-            self.note_shelly(False, f"HTTP {status}" if status else "no reply")
+            self.note_shelly(False, f"HTTP {status}" if status else "no reply", reachable=False)
             return
         model = ""
         try:
             info = json.loads(body.decode("utf-8", "replace"))
-            model = str(info.get("id") if info.get("id") is not None else info.get("output") if "output" in info else "")[:32]
-            if model == "" or model == "0" or model == "False":
-                model = "Pro"
+            model = str(info.get("model") or info.get("id") or "")[:32]
         except Exception:
             model = ""
-        self.note_shelly(True, model=model)
+        prev_ok = bool((getattr(self, "shelly_link", None) or {}).get("ok"))
+        err = "" if prev_ok else "on LAN — waiting for a switch (digest login)"
+        self.note_shelly(prev_ok, err, model=model, reachable=True)
 
     def alarm(self, key, msg=None):
         if msg is None:
@@ -1488,7 +1541,7 @@ class Controller:
                     await asyncio.get_event_loop().run_in_executor(self.pool, self.probe_shelly)
                 except Exception:
                     pass
-                nxt_shelly = t0 + 20
+                nxt_shelly = t0 + 60
             if self.mqtt:
                 self.mqtt.publish_state()
             await asyncio.sleep(max(0.2, self.cfg.c["modbus"]["poll_s"] - (time.time() - t0)))

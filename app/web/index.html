@@ -424,7 +424,7 @@ function render(){
   if(ho&&ho.reason){const rs=ho.remaining_s|0;const m=rs>0?Math.max(1,Math.ceil(rs/60))+' min left': '';$('hold').style.display='block';$('hold').innerHTML='⏳ <b>'+ho.reason+'</b>'+(m?(' — '+m):'');}
   else $('hold').style.display='none';
   const sh=S.shelly||{};
-  const sm=!sh.host?'Shelly: no host set':(sh.ok?('✓ Shelly connected'+(sh.model?(' · '+sh.model):'')+(sh.host?(' · '+sh.host):'')):('✗ Shelly not connected'+(sh.error?(' — '+sh.error):'')+(sh.host?(' · '+sh.host):'')));
+  const sm=!sh.host?'Shelly: no host set':(sh.ok?('✓ Shelly connected'+(sh.model?(' · '+sh.model):'')+(sh.host?(' · '+sh.host):'')):(sh.reachable?('Shelly on LAN'+(sh.model?(' · '+sh.model):'')+(sh.host?(' · '+sh.host):'')+' — '+(sh.error||'waiting for login')):('✗ Shelly not connected'+(sh.error?(' — '+sh.error):'')+(sh.host?(' · '+sh.host):''))));
   if($('shellyBanner')){$('shellyBanner').style.display='block';$('shellyBanner').textContent=sm;}
   if($('shellyStat'))$('shellyStat').textContent=sm;
   if($('mutex')){
