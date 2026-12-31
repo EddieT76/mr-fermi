@@ -43,7 +43,7 @@ try:
 except Exception:  # pragma: no cover
     mqtt = None
 
-VERSION = "0.2.29"
+VERSION = "0.2.30"
 FACTORY_PIN = "1988"
 PROJECT_URL = "https://github.com/EddieT76/mr-fermi"
 log = logging.getLogger("fermenter")
@@ -661,7 +661,7 @@ class Controller:
             tgts = f"{tgt:.3f}" if unit == "SG" else f"{tgt:.1f}°P"
             self.alarm("gravity_target", f"Gravity at target {tgts} — now {nows}")
 
-    def _fire_hop(self, key, name, extra="", temp=None):
+    def _fire_hop(self, key, name, extra="", temp=None, pump=None):
         if key in self.hop_fired:
             return
         self.hop_fired.add(key)
@@ -672,6 +672,9 @@ class Controller:
         if t:
             self.cfg.update({"boil": {"setpoint": t}})
             extra = (extra + f" → {t:.1f}°C").strip()
+        if pump is not None:
+            self.cfg.update({"boil": {"pump": bool(pump)}})
+            extra = (extra + (" pump on" if pump else " pump off")).strip()
         msg = f"Stage: {name}" + (f" {extra}" if extra else "")
         self.alarm("hop_addition", msg)
         self.event(f"stage: {name}" + (f" {t:.1f}°C" if t else ""))
@@ -699,6 +702,22 @@ class Controller:
         hops = b.get("stages") or b.get("hops") or []
         tot = sum(self.stage_minutes(h) for h in hops)
         return tot if tot > 0 else float(b.get("duration_min") or 0)
+
+    def current_stage(self):
+        if not self.boil_clock_start:
+            return None
+        b = self.cfg.c.get("boil") or {}
+        hops = b.get("stages") or b.get("hops") or []
+        elapsed = (time.time() - self.boil_clock_start) / 60.0
+        t0 = 0.0
+        for i, h in enumerate(hops):
+            dur = self.stage_minutes(h)
+            if dur <= 0:
+                continue
+            if elapsed < t0 + dur:
+                return h, i
+            t0 += dur
+        return None
 
     def check_hop_additions(self):
         """Latch hop-addition alarms from the profile clock or the boil timer."""
@@ -748,7 +767,8 @@ class Controller:
             if dur <= 0:
                 continue
             if elapsed < t0 + dur:
-                self._fire_hop(f"b{i}", self.stage_name(h, i), f"({int(dur)} min)", h.get("temp"))
+                self._fire_hop(f"b{i}", self.stage_name(h, i), f"({int(dur)} min)",
+                               h.get("temp"), h.get("pump"))
                 return
             t0 += dur
 
@@ -1262,7 +1282,15 @@ class Controller:
         await self.heater.set(False, "boil: chamber off")
         kettle = self.temp("fermenter")
         b = self.cfg.c.get("boil") or {}
+        stg = self.current_stage()
         sp = float(b.get("setpoint") or 100)
+        if stg is not None:
+            try:
+                t = float(stg[0].get("temp") or 0)
+            except (TypeError, ValueError):
+                t = 0.0
+            if t:
+                sp = t
         h = float(b.get("hysteresis") or 0.4)
         mx = float(b.get("max_c") or 108)
         if kettle is None:
@@ -1284,7 +1312,10 @@ class Controller:
         else:
             want = kettle < sp - h
         await self.kettle.set(want, "boil")
-        if b.get("pump_with_heat"):
+        stg = self.current_stage()
+        if stg is not None:
+            pump_want = bool(stg[0].get("pump"))
+        elif b.get("pump_with_heat"):
             pump_want = want
         else:
             pump_want = bool(b.get("pump"))
@@ -1909,6 +1940,8 @@ def make_app(ctrl: Controller):
                 ctrl.cfg.update({"boil": {"setpoint": float(d["boil_setpoint"])}})
             if "pump" in d:
                 ctrl.cfg.update({"boil": {"pump": bool(d["pump"])}})
+                if plant == "boil":
+                    await ctrl.pump.set(bool(d["pump"]), "manual pump")
             if d.get("profile") == "start":
                 set_app(ctrl, "chamber")
                 await isolate_plant(ctrl, "chamber")
