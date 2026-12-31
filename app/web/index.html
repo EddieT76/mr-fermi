@@ -110,7 +110,7 @@ summary{display:flex;align-items:center;gap:8px}
 
   <div id="uiBoil" style="display:none">
     <div class="grid">
-      <div class="card"><div class="lbl" id="lblKett">Kettle (CH1) <button class="hbtn" onclick="help('boil')">?</button></div><div class="big" id="kett">–</div><div class="lbl">PT100 channel 1</div></div>
+      <div class="card"><div class="lbl" id="lblKett">Kettle <button class="hbtn" onclick="help('boil')">?</button></div><div class="big" id="kett">–</div><div class="lbl" id="kettSub">CH1</div></div>
       <div class="card"><div class="lbl" id="lblKsp">Kettle setpoint</div><div class="big" id="ktarget">–</div></div>
       <div class="card"><div class="lbl" id="lblPumpCard">Pump</div><div class="big" id="kpump">–</div><div class="lbl" id="t_pump"></div></div>
       <div class="card"><div class="lbl" id="lblElemCard">Element</div><div class="big" id="kelem">–</div><div class="lbl" id="t_kettle"></div></div>
@@ -208,11 +208,11 @@ summary{display:flex;align-items:center;gap:8px}
     <label>Shelly password<input data-k="relays.shelly_password" type="password" autocomplete="new-password"></label>
   </div>
   <div class="lbl">A <b>2PM</b> does both: one IP, fridge channel 0, heater channel 1 (never the same channel). A <b>Pro 4PM</b> is the same RPC with ids 0–3 — pick two for fridge and heater; unused channels stay off. Two <b>Shelly 1</b>s use the separate host fields. Type the password here — not in chat.</div></details>
-  <details class="cfg-boil"><summary><span>Wort boiler</span> <button type="button" class="hbtn" onclick="event.preventDefault();event.stopPropagation();help('boil')">?</button></summary><div class="fields">
+  <details class="cfg-boil" open><summary><span>Wort boiler</span> <button type="button" class="hbtn" onclick="event.preventDefault();event.stopPropagation();help('boil')">?</button></summary><div class="fields">
     <label>Boil setpoint °C<input data-k="boil.setpoint" type="number" step="0.5"></label>
     <label>Hysteresis °C<input data-k="boil.hysteresis" type="number" step="0.1"></label>
     <label>Max °C (kill element)<input data-k="boil.max_c" type="number" step="0.5"></label>
-    <label>Kettle name<input data-k="boil.sensor_label" placeholder="Kettle"></label>
+    <label>Sensor name (CH1)<input data-k="boil.sensor_label" placeholder="Kettle"></label>
     <label>Pump name<input data-k="boil.pump_label" placeholder="Pump"></label>
     <label>Element name<input data-k="boil.element_label" placeholder="Element"></label>
     <label>Pump Shelly id (ch 3 = 2)<input data-k="boil.pump_channel" type="number" min="0" max="3"></label>
@@ -430,7 +430,7 @@ function render(){
   if($('boilLook'))$('boilLook').style.display=(page==='boil'&&!boil)?'block':'none';
   $('ferm').textContent=f1(S.fermenter_temp);
   const src=S.control_source||'probe';
-  $('fermlbl').innerHTML=(src==='average'?'Measuring (average)':src==='ispindel'?'Measuring (iSpindel)':'Fermenter probe')+" <button class=\"hbtn\" onclick=\"help('probe')\">?</button>";
+  $('fermlbl').innerHTML=(src==='average'?'Measuring (average)':src==='ispindel'?'Measuring (iSpindel)':((S.fermenter_label||'Fermenter probe')))+" <button class=\"hbtn\" onclick=\"help('probe')\">?</button>";
   $('fermsub').textContent=src==='average'?`probe ${f1(S.fermenter_temp)} · iSpindel ${S.ispindel&&S.ispindel.temperature!=null?(+S.ispindel.temperature).toFixed(1)+'°':'–'} → ${f1(S.control_temp)}`:src==='ispindel'?'probe down — using iSpindel':'';
   if(src==='average')$('ferm').textContent=f1(S.control_temp);
   $('air').textContent=f1(S.chamber_temp);$('target').textContent=f1(S.effective_setpoint);
@@ -451,7 +451,8 @@ function render(){
   if($('kett'))$('kett').textContent=f1(S.fermenter_temp);
   const bl=S.boil||{};
   const ks=bl.sensor_label||'Kettle', pl=bl.pump_label||'Pump', el=bl.element_label||'Element';
-  if($('lblKett'))$('lblKett').innerHTML=ks+' (CH1) <button class="hbtn" onclick="help(\'boil\')">?</button>';
+  if($('lblKett'))$('lblKett').innerHTML=ks+' <button class="hbtn" onclick="help(\'boil\')">?</button>';
+  if($('kettSub'))$('kettSub').textContent=ks+' · PT100 CH1';
   if($('lblKsp'))$('lblKsp').textContent=ks+' setpoint';
   if($('lblKsp2'))$('lblKsp2').textContent=ks+' setpoint °C';
   if($('lblPumpCard'))$('lblPumpCard').textContent=pl;
@@ -481,6 +482,7 @@ function nudgeK(d){$('c_ksp').value=(+val('c_ksp')+d).toFixed(1)}
 function setSp(){ctl({setpoint:+val('c_sp')})}
 function nav(p){
   PAGE=p;
+  if(window.C) fillCfg();
   render();
 }
 function enablePlant(a,on){
@@ -515,7 +517,10 @@ function fillCfg(){
   $('sensors').innerHTML=Object.entries(C.modbus.sensors).map(([n,s])=>{
     const core=n==='fermenter'||n==='chamber';
     const on=core||s.enabled!==false;
-    return `<tr data-n="${n}"><td>${core?'':`<input data-s="enabled" type="checkbox"${on?' checked':''}>`}</td><td>${core?n:`<input data-s="label" value="${s.label||n}">`}</td>${['addr','func','reg','scale','offset'].map(k=>`<td><input data-s="${k}" type="number" step="any" value="${s[k]??0}"></td>`).join('')}</tr>`;
+    let disp=s.label||n;
+    if(n==='fermenter') disp=PAGE==='boil'?((C.boil&&C.boil.sensor_label)||'Kettle'):(s.label||'Fermenter');
+    else if(n==='chamber') disp=s.label||'Air';
+    return `<tr data-n="${n}"><td>${core?'':`<input data-s="enabled" type="checkbox"${on?' checked':''}>`}</td><td><input data-s="label" value="${disp}"></td>${['addr','func','reg','scale','offset'].map(k=>`<td><input data-s="${k}" type="number" step="any" value="${s[k]??0}"></td>`).join('')}</tr>`;
   }).join('');
 }
 function applyPreset(){const v=val('preset');if(!v)return;const [f,r1,r2,sc]=v.split(',').map(Number);
@@ -544,6 +549,7 @@ async function saveCfg(){
       else s[i.dataset.s]=+i.value;
     });
     if(r.dataset.n==='fermenter'||r.dataset.n==='chamber')s.enabled=true;
+    if(r.dataset.n==='fermenter'&&PAGE==='boil'&&s.label){p.boil=p.boil||{};p.boil.sensor_label=s.label;}
     p.modbus.sensors[r.dataset.n]=s;
   });
   if(p.dry_run===false&&C.dry_run&&!confirm('Enable relays? Both 240 V sockets should be empty or match the controller (both OFF).'))return;

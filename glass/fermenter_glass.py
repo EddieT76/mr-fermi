@@ -418,7 +418,7 @@ class Panel:
         src = st.get("control_source") or "probe"
         if boil:
             kl = str((st.get("boil") or {}).get("sensor_label") or "Kettle")
-            d.text((24, 250), (kl.upper() + " °C  CH1")[:28], font=self.f_h, fill=ORANGE)
+            d.text((24, 250), kl.upper()[:28], font=self.f_h, fill=ORANGE)
             nh = st.get("next_hop") or {}
             left = st.get("boil_remaining_min")
             hop_l = "staged timer: heat to setpoint" if left is None else (

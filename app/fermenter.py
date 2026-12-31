@@ -43,7 +43,7 @@ try:
 except Exception:  # pragma: no cover
     mqtt = None
 
-VERSION = "0.2.30"
+VERSION = "0.2.31"
 FACTORY_PIN = "1988"
 PROJECT_URL = "https://github.com/EddieT76/mr-fermi"
 log = logging.getLogger("fermenter")
@@ -79,8 +79,8 @@ DEFAULTS = {
         # default = common 2/4-ch PT100->RS485 modules (Eletechsup PTA8C04/PTA8D08,
         # ComWinTop CWT-KWL-xPT): func 3, CH1 @ 0x0000, CH2 @ 0x0001, 0.1 °C
         "sensors": {
-            "fermenter": {"addr": 1, "func": 3, "reg": 0, "scale": 0.1, "offset": 0.0},
-            "chamber":   {"addr": 1, "func": 3, "reg": 1, "scale": 0.1, "offset": 0.0},
+            "fermenter": {"label": "Fermenter", "addr": 1, "func": 3, "reg": 0, "scale": 0.1, "offset": 0.0},
+            "chamber":   {"label": "Air", "addr": 1, "func": 3, "reg": 1, "scale": 0.1, "offset": 0.0},
             "extra1": {"enabled": True, "label": "outside", "addr": 1, "func": 3, "reg": 2, "scale": 0.1, "offset": 0.0},
             "extra2": {"enabled": False, "label": "aux", "addr": 1, "func": 3, "reg": 3, "scale": 0.1, "offset": 0.0},
         },
@@ -1605,6 +1605,7 @@ class Controller:
                 "pump_label": (c.get("boil") or {}).get("pump_label") or "Pump",
                 "element_label": (c.get("boil") or {}).get("element_label") or "Element",
             },
+            "fermenter_label": ((c.get("modbus") or {}).get("sensors") or {}).get("fermenter", {}).get("label") or "Fermenter",
             "boil_runaway": "boil_runaway" in self.alarms,
             "hop_addition": "hop_addition" in self.alarms,
             "next_hop": self.next_hop(),
