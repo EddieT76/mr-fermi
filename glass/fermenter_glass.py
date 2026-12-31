@@ -401,7 +401,7 @@ class Panel:
             d.text((24, 250), (kl.upper() + " °C  CH1")[:28], font=self.f_h, fill=ORANGE)
             nh = st.get("next_hop") or {}
             left = st.get("boil_remaining_min")
-            hop_l = "hop timer: heat to setpoint" if left is None else f"boil {left} min left"
+            hop_l = "staged timer: heat to setpoint" if left is None else f"boil {left} min left"
             if nh.get("name"):
                 hop_l += f"  next {nh.get('name')} in {nh.get('in_min')}m"
             d.text((24, 292), hop_l[:42], font=self.f_sm, fill=TEXT)

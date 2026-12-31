@@ -43,7 +43,7 @@ try:
 except Exception:  # pragma: no cover
     mqtt = None
 
-VERSION = "0.2.21"
+VERSION = "0.2.22"
 FACTORY_PIN = "1988"
 PROJECT_URL = "https://github.com/EddieT76/mr-fermi"
 log = logging.getLogger("fermenter")
@@ -133,8 +133,9 @@ DEFAULTS = {
         "heater_channel": 3,     # id 3 = channel 4
         "pump": True,            # recirc pump
         "pump_with_heat": False, # if true, pump follows the element
-        "duration_min": 60,      # hop timer length
-        "hops": [],              # [{at_min, name}] minutes remaining
+        "duration_min": 60,      # staged timer length
+        "hops": [],              # legacy; prefer stages
+        "stages": [],            # [{at_min, name, custom}] minutes remaining
         "sensor_label": "Kettle",
         "pump_label": "Pump",
         "element_label": "Element",
@@ -661,10 +662,19 @@ class Controller:
         if key in self.hop_fired:
             return
         self.hop_fired.add(key)
-        msg = f"Hop addition: {name}" + (f" {extra}" if extra else "")
+        msg = f"Stage: {name}" + (f" {extra}" if extra else "")
         self.alarm("hop_addition", msg)
-        self.event(f"hop: {name}")
+        self.event(f"stage: {name}")
         self.save_state()
+
+    def stage_name(self, h, i):
+        custom = h.get("custom")
+        name = (h.get("name") or h.get("label") or "").strip()
+        if custom is False:
+            return f"Stage {i + 1}"
+        if name:
+            return name
+        return f"Stage {i + 1}"
 
     def check_hop_additions(self):
         """Latch hop-addition alarms from the profile clock or the boil timer."""
@@ -695,7 +705,7 @@ class Controller:
                 self.save_state()
             return
         b = self.cfg.c.get("boil") or {}
-        hops = b.get("hops") or []
+        hops = b.get("stages") or b.get("hops") or []
         if not hops:
             return
         kettle = self.temp("fermenter")
@@ -704,16 +714,14 @@ class Controller:
             if kettle is not None and kettle >= sp - 0.5:
                 self.boil_clock_start = time.time()
                 self.hop_fired = {k for k in self.hop_fired if not str(k).startswith("b")}
-                self.event("boil hop timer started")
+                self.event("staged timer started")
                 self.save_state()
             return
         elapsed = (time.time() - self.boil_clock_start) / 60.0
         duration = float(b.get("duration_min") or 60)
         remaining = duration - elapsed
         for i, h in enumerate(hops):
-            name = (h.get("name") or "").strip()
-            if not name:
-                continue
+            name = self.stage_name(h, i)
             at = float(h.get("at_min") or 0)
             if remaining <= at + 0.02:
                 self._fire_hop(f"b{i}", name, f"({int(at)} min)")
@@ -747,9 +755,9 @@ class Controller:
             duration = float(b.get("duration_min") or 60)
             remaining = duration - (time.time() - self.boil_clock_start) / 60.0
             pending = []
-            for i, h in enumerate(b.get("hops") or []):
-                name = (h.get("name") or "").strip()
-                if not name or f"b{i}" in self.hop_fired:
+            for i, h in enumerate(b.get("stages") or b.get("hops") or []):
+                name = self.stage_name(h, i)
+                if f"b{i}" in self.hop_fired:
                     continue
                 at = float(h.get("at_min") or 0)
                 pending.append((at, name, max(0.0, remaining - at)))
@@ -1727,8 +1735,8 @@ class MQTTBridge:
              "icon": "mdi:fire-alert",
              "state_topic": f"{b}/alarm/boil_runaway",
              "payload_on": "ON", "payload_off": "OFF"}),
-            ("binary_sensor", "hop_addition", {"name": "Hop addition", "device_class": "problem",
-             "icon": "mdi:hops",
+            ("binary_sensor", "hop_addition", {"name": "Staged timer", "device_class": "problem",
+             "icon": "mdi:timer",
              "state_topic": f"{b}/alarm/hop_addition",
              "payload_on": "ON", "payload_off": "OFF"}),
         ]
