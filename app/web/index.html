@@ -69,17 +69,17 @@ summary{display:flex;align-items:center;gap:8px}
         <option value="chamber">Chamber (air probe)</option><option value="profile">Profile</option>
         <option value="manual">Manual</option>
         <option value="boil">Wort boiler (CH1 + Shelly 3/4)</option></select></label>
-      <label>Setpoint °C</label>
-      <div class="row"><button onclick="nudge(-0.5)">−</button><input id="c_sp" type="number" step="0.1" style="width:90px"><button onclick="nudge(0.5)">+</button><button class="pri" onclick="ctl({setpoint:+val('c_sp')})">Set</button></div>
+      <label id="spLbl">Setpoint °C</label>
+      <div class="row"><button onclick="nudge(-0.5)">−</button><input id="c_sp" type="number" step="0.5" style="width:90px"><button onclick="nudge(0.5)">+</button><button class="pri" onclick="setSp()">Set</button></div>
+      <div id="fgRow">
       <label>Finishing gravity (0 = off)</label>
       <div class="row"><input id="c_fg" type="number" step="0.001" style="width:90px"><button class="pri" onclick="ctl({fg_target:+val('c_fg')})">Set</button></div>
       <div class="lbl" id="profG" style="margin-top:6px">gravity —</div>
+      </div>
       <div class="lbl" id="learn" style="margin-top:8px"></div>
       <div id="boilBox" style="display:none;margin-top:10px">
-        <label>Boil setpoint °C</label>
-        <div class="row"><input id="c_boil" type="number" step="0.5" style="width:90px"><button class="pri" onclick="ctl({boil_setpoint:+val('c_boil')})">Set</button></div>
         <label style="margin-top:8px"><input id="c_pump" type="checkbox" onchange="ctl({pump:this.checked})"> Recirc pump (Shelly ch 3)</label>
-        <div class="lbl" id="boilHint">Element is bang-bang on CH1. Max 108 °C kills it. Chamber fridge/heater stay off.</div>
+        <div class="lbl" id="boilHint">− / + / Set above is the kettle target (CH1). Max 108 °C kills the element. Chamber fridge/heater stay off.</div>
       </div>
     </div>
     <div class="card">
@@ -380,11 +380,12 @@ function render(){
   $('d_pump').classList.toggle('on',!!S.pump);$('d_kettle').classList.toggle('on',!!S.kettle);
   $('t_pump').textContent=(S.pump?'on ':'off ')+ago(S.pump_changed_at);$('t_kettle').textContent=(S.kettle?'on ':'off ')+ago(S.kettle_changed_at);
   $('boilBox').style.display=S.mode==='boil'?'block':'none';
-  if(document.activeElement!==$('c_boil') && $('c_boil'))$('c_boil').value=(S.boil&&S.boil.setpoint)||100;
+  $('fgRow').style.display=S.mode==='boil'?'none':'block';
+  $('spLbl').textContent=S.mode==='boil'?'Kettle setpoint °C':'Setpoint °C';
   if($('c_pump') && document.activeElement!==$('c_pump'))$('c_pump').checked=!!(S.boil&&S.boil.pump);
-  document.querySelectorAll('.man').forEach(b=>b.disabled=S.mode!='manual');
   if(document.activeElement!==$('c_mode'))$('c_mode').value=S.mode;
-  if(document.activeElement!==$('c_sp'))$('c_sp').value=S.setpoint;
+  if(document.activeElement!==$('c_sp'))$('c_sp').value=S.mode==='boil'?((S.boil&&S.boil.setpoint)||100):S.setpoint;
+  document.querySelectorAll('.man').forEach(b=>b.disabled=S.mode!='manual');
   if(document.activeElement!==$('c_fg'))$('c_fg').value=S.fg_target??0;
   const a=Object.entries(S.alarms||{});$('alarms').innerHTML=a.length?a.map(([k,m])=>`<div class="alarm">⚠ ${m}</div>`).join(''):'<span class="lbl">none</span>';
   $('events').innerHTML=(S.events||[]).map(e=>`<div class="ev">${new Date(e.ts*1000).toLocaleString()} — ${e.msg}</div>`).join('');
@@ -392,6 +393,7 @@ function render(){
 async function refresh(){try{S=await api('/api/status');render()}catch(e){}}
 async function ctl(b){S=await api('/api/control',b);render();toast('OK')}
 function nudge(d){$('c_sp').value=(+val('c_sp')+d).toFixed(1)}
+function setSp(){const v=+val('c_sp');ctl(S.mode==='boil'?{boil_setpoint:v}:{setpoint:v})}
 $('c_mode').onchange=()=>ctl({mode:val('c_mode')});
 async function manual(o,on){S=await api('/api/manual',{outlet:o,on});render()}
 async function resync(o,on){if(!confirm(`Mark ${o} as ${on?'ON':'OFF'} without pulsing?`))return;S=await api('/api/resync',{outlet:o,on});render();toast('resynced')}

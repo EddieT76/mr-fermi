@@ -437,7 +437,9 @@ class Panel:
         self.text_c(self.rects["minus"], "−", self.f_vol)
         self.text_c(self.rects["plus"], "+", self.f_vol)
         sp = fmt_temp(st.get("effective_setpoint") or st.get("setpoint"))
-        self.text_c(self.rects["sp"], f"TARGET  {sp}°", self.f_btn)
+        self.text_c(self.rects["sp"],
+                    ("BOIL  " if (st.get("mode") or "") == "boil" else "TARGET  ") + sp + "°",
+                    self.f_btn)
 
         cool = bool(st.get("cooling"))
         heat = bool(st.get("heating"))
