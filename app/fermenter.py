@@ -20,15 +20,19 @@ import base64
 import copy
 import csv
 import glob
+import hashlib
 import json
 import logging
 import os
+import re
+import secrets
 import signal
 import struct
 import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -43,7 +47,7 @@ try:
 except Exception:  # pragma: no cover
     mqtt = None
 
-VERSION = "0.2.31"
+VERSION = "0.2.32"
 FACTORY_PIN = "1988"
 PROJECT_URL = "https://github.com/EddieT76/mr-fermi"
 log = logging.getLogger("fermenter")
@@ -308,6 +312,62 @@ class GPIO:
             f.write(self.on_val if on else self.off_val)
 
 
+def _parse_digest_challenge(header):
+    out = {}
+    if not header:
+        return out
+    h = header.strip()
+    if h.lower().startswith("digest"):
+        h = h.split(" ", 1)[-1]
+    for m in re.finditer(r'(\w+)\s*=\s*(?:"([^"]*)"|([^\s,]+))', h):
+        out[m.group(1).lower()] = m.group(2) if m.group(2) is not None else m.group(3)
+    return out
+
+
+def _digest_challenge_from_error(err):
+    hdr = ""
+    try:
+        hdr = err.headers.get("WWW-Authenticate") or ""
+    except Exception:
+        hdr = ""
+    ch = _parse_digest_challenge(hdr)
+    if ch.get("nonce"):
+        return ch
+    try:
+        raw = err.read().decode("utf-8", "replace")
+        data = json.loads(raw)
+        msg = (data.get("error") or {}).get("message") if isinstance(data.get("error"), dict) else data.get("message")
+        if isinstance(msg, str) and msg.lstrip().startswith("{"):
+            inner = json.loads(msg)
+            return {str(k).lower(): str(v) for k, v in inner.items()}
+    except Exception:
+        pass
+    return ch
+
+
+def _shelly_digest_header(user, password, method, uri, challenge):
+    """RFC 7616 SHA-256 digest. Pro/Plus reject Basic (Unsupported auth type)."""
+    realm = challenge.get("realm") or ""
+    nonce = challenge.get("nonce") or ""
+    qop = (challenge.get("qop") or "auth").split(",")[0].strip() or "auth"
+    algo = (challenge.get("algorithm") or "SHA-256").upper().replace("SHA256", "SHA-256")
+    nc = "00000001"
+    cnonce = secrets.token_hex(8)
+    if "SHA-256" in algo or "SHA256" in algo:
+        digest = lambda s: hashlib.sha256(s.encode("utf-8")).hexdigest()
+        algo_out = "SHA-256"
+    else:
+        digest = lambda s: hashlib.md5(s.encode("utf-8")).hexdigest()
+        algo_out = "MD5"
+    ha1 = digest(f"{user}:{realm}:{password}")
+    ha2 = digest(f"{method}:{uri}")
+    resp = digest(f"{ha1}:{nonce}:{nc}:{cnonce}:{qop}:{ha2}")
+    return (
+        f'Digest username="{user}", realm="{realm}", nonce="{nonce}", uri="{uri}", '
+        f'algorithm={algo_out}, qop={qop}, nc={nc}, cnonce="{cnonce}", response="{resp}"'
+    )
+
+
 class ToggleOutlet:
     """Fridge/heater outlet. gpio pulse/hold, or Shelly HTTP on the LAN."""
 
@@ -354,15 +414,39 @@ class ToggleOutlet:
         else:
             url = f"{base}/rpc/Switch.Set?id={ch}&on={'true' if want else 'false'}"
         req = urllib.request.Request(url, method="GET")
-        user = r.get("shelly_user") or ""
+        user = (r.get("shelly_user") or "").strip()
         pw = r.get("shelly_password") or ""
-        if user or pw:
+        if gen == "1" and (user or pw):
             token = base64.b64encode(f"{user}:{pw}".encode()).decode()
             req.add_header("Authorization", "Basic " + token)
-        with urllib.request.urlopen(req, timeout=4) as resp:
-            if resp.status >= 400:
-                raise IOError(f"shelly HTTP {resp.status}")
-            resp.read(512)
+
+        def _open(request):
+            try:
+                return urllib.request.urlopen(request, timeout=4)
+            except urllib.error.HTTPError as e:
+                return e
+
+        resp = _open(req)
+        status = getattr(resp, "status", None) or getattr(resp, "code", 0)
+        if status == 401 and gen != "1" and pw:
+            ch = _digest_challenge_from_error(resp)
+            try:
+                resp.close()
+            except Exception:
+                pass
+            if not ch.get("nonce"):
+                raise IOError("shelly HTTP 401 (no digest challenge)")
+            who = user or "admin"
+            parsed = urllib.parse.urlparse(url)
+            uri = parsed.path + (("?" + parsed.query) if parsed.query else "")
+            req2 = urllib.request.Request(url, method="GET")
+            req2.add_header("Authorization", _shelly_digest_header(who, pw, "GET", uri, ch))
+            resp = _open(req2)
+            status = getattr(resp, "status", None) or getattr(resp, "code", 0)
+        if status >= 400:
+            raise IOError(f"shelly HTTP {status}")
+        resp.read(512)
+        resp.close()
 
     async def shelly(self, want):
         loop = asyncio.get_event_loop()
