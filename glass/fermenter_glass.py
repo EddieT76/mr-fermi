@@ -672,6 +672,26 @@ class Panel:
                     if name and held >= LONG_MS and not self.confirm:
                         self.confirm = {"outlet": "fridge" if name == "cool" else "heater"}
                         self.dirty = True
+                    elif name and held < LONG_MS:
+                        st = self.ferm or {}
+                        view_boil = (getattr(self, "view", None) or "chamber") == "boil"
+                        if view_boil:
+                            if name == "cool":
+                                if (st.get("app") or "") != "boil":
+                                    self.show_toast("enable boiler first")
+                                else:
+                                    want = not bool(st.get("pump") or (st.get("boil") or {}).get("pump"))
+                                    self.http("POST", "/api/control", {"pump": want})
+                                    self.show_toast("PUMP " + ("ON" if want else "off"))
+                                    self.poll(force=True)
+                        elif (st.get("mode") or "") != "manual":
+                            self.show_toast("set mode Manual")
+                        else:
+                            outlet = "fridge" if name == "cool" else "heater"
+                            on = not bool(st.get("cooling") if outlet == "fridge" else st.get("heating"))
+                            self.http("POST", "/api/manual", {"outlet": outlet, "on": on})
+                            self.show_toast(("FRIDGE" if outlet == "fridge" else "HEATER") + (" ON" if on else " off"))
+                            self.poll(force=True)
 
     def open_info(self):
         st = self.ferm or {}

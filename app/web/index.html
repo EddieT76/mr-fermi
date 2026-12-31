@@ -97,7 +97,8 @@ summary{display:flex;align-items:center;gap:8px}
         <span class="row"><button class="man" onclick="manual('fridge',true)">On</button><button class="man" onclick="manual('fridge',false)">Off</button></span></div>
       <div class="outlet" style="margin-top:10px"><span><span id="d_heater" class="dot hot"></span><b>Heater</b> <span class="lbl" id="t_heater"></span></span>
         <span class="row"><button class="man" onclick="manual('heater',true)">On</button><button class="man" onclick="manual('heater',false)">Off</button></span></div>
-      <div class="lbl" style="margin-top:10px">Resync: if the plug-in box disagrees, tell the controller what the outlet <i>really</i> is (no pulse): <button class="hbtn" onclick="help('outlets')">?</button></div>
+      <div class="lbl" id="manHint" style="margin-top:10px">On/Off need Mode = Manual. Dots are software state until Shelly answers.</div>
+      <div class="lbl" style="margin-top:10px">Resync: if the box disagrees, tell the controller what the outlet <i>really</i> is (no pulse): <button class="hbtn" onclick="help('outlets')">?</button></div>
       <div class="row" style="margin-top:6px"><button onclick="resync('fridge',true)">Fridge is ON</button><button onclick="resync('fridge',false)">Fridge is OFF</button>
         <button onclick="resync('heater',true)">Heater is ON</button><button onclick="resync('heater',false)">Heater is OFF</button></div>
     </div>
@@ -303,7 +304,7 @@ control:{t:'Control',b:`<p><b>Mode</b></p>
 <p><b>Setpoint</b> — beer/chamber target. <b>Boil setpoint</b> is separate (default 100 °C).</p>`},
 outlets:{t:'Fridge / heater / resync',b:`<p>Fridge cools the chamber; heater warms it. Never both. Relays only pulse or hold extra-low-voltage triggers — they do not switch 240 V on the panel.</p>
 <ul>
-<li><b>On/Off</b> in Manual mode only.</li>
+<li><b>On/Off</b> — set Mode to <b>Manual</b> first (Beer/Chamber drive themselves). A failed Shelly call now shows an error toast instead of a silent no-op. Dots follow software only after the Pro 4PM accepts Switch.Set.</li>
 <li><b>Resync</b> tells the software the real socket state without clicking. Use it when the box and the dots disagree (especially after Pulse on a latching box).</li>
 <li>A long wait after heat before cool is the 10 min changeover, shown on the hold banner.</li>
 </ul>`},
@@ -474,7 +475,8 @@ function render(){
   if($('c_pump') && document.activeElement!==$('c_pump'))$('c_pump').checked=!!(S.boil&&S.boil.pump);
   if(document.activeElement!==$('c_mode') && S.mode!=='boil')$('c_mode').value=S.mode;
   if(document.activeElement!==$('c_sp'))$('c_sp').value=S.setpoint;
-  document.querySelectorAll('.man').forEach(b=>b.disabled=S.mode!='manual');
+  if($('manHint'))$('manHint').textContent=S.mode==='manual'?'Manual: On/Off send Switch.Set to the Shelly.':'On/Off need Mode = Manual. Beer/Chamber drive fridge and heater themselves.';
+  document.querySelectorAll('.man').forEach(b=>b.disabled=false);
   if(document.activeElement!==$('c_fg'))$('c_fg').value=S.fg_target??0;
   const nh=S.next_hop;const left=S.boil_remaining_min;
   if($('hopHint'))$('hopHint').textContent=!boil?'':(left==null?'Staged timer: waiting for kettle at setpoint':(nh?('Now: '+nh.name+(nh.temp!=null?(' '+nh.temp+'°'):'')+' — '+nh.in_min+' min left in this stage'):'Staged timer finished'));
@@ -512,7 +514,10 @@ function setApp(a){
   ctl({app:a});
 }
 $('c_mode').onchange=()=>ctl({mode:val('c_mode')});
-async function manual(o,on){S=await api('/api/manual',{outlet:o,on});render()}
+async function manual(o,on){
+  if(S.mode!=='manual'){toast('Set Mode to Manual to use On/Off',1);return;}
+  try{S=await api('/api/manual',{outlet:o,on});render();toast((o==='fridge'?'Fridge':'Heater')+' '+(on?'ON':'off'))}catch(e){}
+}
 async function resync(o,on){if(!confirm(`Mark ${o} as ${on?'ON':'OFF'} without pulsing?`))return;S=await api('/api/resync',{outlet:o,on});render();toast('resynced')}
 // ---- config form
 const get=(o,k)=>k.split('.').reduce((a,p)=>a?.[p],o);

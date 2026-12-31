@@ -47,7 +47,7 @@ try:
 except Exception:  # pragma: no cover
     mqtt = None
 
-VERSION = "0.2.34"
+VERSION = "0.2.35"
 FACTORY_PIN = "1988"
 PROJECT_URL = "https://github.com/EddieT76/mr-fermi"
 log = logging.getLogger("fermenter")
@@ -538,7 +538,7 @@ class ToggleOutlet:
 
     async def set(self, want, reason=""):
         if want == self.on:
-            return
+            return True
         log.info("%s -> %s (%s)", self.name, "ON" if want else "OFF", reason)
         if self._backend() == "shelly":
             async with self.ctrl.relay_lock:
@@ -551,7 +551,7 @@ class ToggleOutlet:
                         log.warning("shelly %s: %s", self.name, e)
                         self.ctrl.note_shelly(False, str(e))
                         self.ctrl.event(f"shelly {self.name} failed")
-                        return
+                        return False
                 self.pulses += 1
         elif self._drive() == "hold":
             await self.hold(want)
@@ -563,6 +563,7 @@ class ToggleOutlet:
             self.off_since = self.changed_at
         self.ctrl.on_outlet_change(self, want)
         self.ctrl.save_state()
+        return True
 
     def mark(self, actual_on):
         """Resync: tell software what the outlet REALLY is (no pulse)."""
@@ -2199,7 +2200,10 @@ def make_app(ctrl: Controller):
             wait = ctrl.cfg.c["comp_min_off_s"] - (time.time() - o.off_since)
             if wait > 0:
                 return web.json_response({"error": f"compressor rest: wait {int(wait)}s"}, status=400)
-        await o.set(bool(d.get("on")), "manual")
+        ok = await o.set(bool(d.get("on")), "manual")
+        if not ok:
+            err = (getattr(ctrl, "shelly_link", None) or {}).get("error") or "Shelly did not switch"
+            return web.json_response({"error": err}, status=502)
         return web.json_response(ctrl.snapshot())
 
     async def post_resync(request):
