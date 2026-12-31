@@ -43,7 +43,7 @@ try:
 except Exception:  # pragma: no cover
     mqtt = None
 
-VERSION = "0.2.19"
+VERSION = "0.2.20"
 FACTORY_PIN = "1988"
 PROJECT_URL = "https://github.com/EddieT76/mr-fermi"
 log = logging.getLogger("fermenter")
@@ -51,6 +51,8 @@ log = logging.getLogger("fermenter")
 DEFAULTS = {
     "batch_name": "",
     "mode": "off",              # off | beer | chamber | profile | manual | boil
+    "app": "chamber",           # chamber | boil  (which UI / plant)
+    "chamber_mode": "beer",     # last chamber mode when leaving the boiler
     "setpoint": 18.0,           # °C  (chamber / beer)
     "fg_target": 0.0,           # finishing SG (or °P); 0 = gravity alarm off
     "hysteresis": 0.3,          # start cooling > sp+h, heating < sp-h_heat
@@ -153,7 +155,8 @@ DEFAULTS = {
 }
 SECRET_KEYS = {("mqtt", "password"), ("web", "password"), ("wifi", "password"),
                ("relays", "shelly_password")}
-MODES = ("off", "beer", "chamber", "profile", "manual", "boil")
+CHAMBER_MODES = ("off", "beer", "chamber", "profile", "manual")
+MODES = CHAMBER_MODES + ("boil",)
 
 
 def deep_merge(base, over):
@@ -663,7 +666,8 @@ class Controller:
     def check_hop_additions(self):
         """Latch hop-addition alarms from the profile clock or the boil timer."""
         mode = self.cfg.c.get("mode")
-        if mode == "profile":
+        app = self.cfg.c.get("app") or ("boil" if mode == "boil" else "chamber")
+        if mode == "profile" and app != "boil":
             p = self.cfg.c.get("profile") or {}
             if not p.get("start"):
                 return
@@ -682,7 +686,7 @@ class Controller:
                 el -= float(s.get("hours") or 0)
                 prev = s.get("temp")
             return
-        if mode != "boil":
+        if app != "boil":
             if self.boil_clock_start is not None:
                 self.boil_clock_start = None
                 self.save_state()
@@ -713,7 +717,8 @@ class Controller:
 
     def next_hop(self):
         mode = self.cfg.c.get("mode")
-        if mode == "profile":
+        app = self.cfg.c.get("app") or ("boil" if mode == "boil" else "chamber")
+        if mode == "profile" and app != "boil":
             p = self.cfg.c.get("profile") or {}
             if not p.get("start"):
                 return None
@@ -734,7 +739,7 @@ class Controller:
                 el -= ramp + hold
                 prev = s.get("temp")
             return None
-        if mode == "boil" and self.boil_clock_start:
+        if app == "boil" and self.boil_clock_start:
             b = self.cfg.c.get("boil") or {}
             duration = float(b.get("duration_min") or 60)
             remaining = duration - (time.time() - self.boil_clock_start) / 60.0
@@ -776,7 +781,7 @@ class Controller:
         if c["mode"] == "profile":
             t, _ = self.profile_target()
             return round(t, 2) if t is not None else c["setpoint"]
-        if c["mode"] == "boil":
+        if c.get("app") == "boil" or c["mode"] == "boil":
             return float((c.get("boil") or {}).get("setpoint") or 100)
         return c["setpoint"]
 
@@ -847,7 +852,7 @@ class Controller:
     async def heat_runaway_guard(self, air, wort):
         """Hard thermal-runaway for heat: latch, kill heater, MQTT/HA alarm."""
         c = self.cfg.c
-        if c.get("mode") == "boil":
+        if c.get("app") == "boil" or c.get("mode") == "boil":
             return
         if "heat_runaway" in self.alarms:
             if self.heater.on:
@@ -1135,8 +1140,15 @@ class Controller:
 
         mode, sp = c["mode"], self.effective_setpoint()
         self.hold = None
-        if mode == "boil":
-            await self.boil_tick()
+        app = c.get("app") or ("boil" if mode == "boil" else "chamber")
+        if app == "boil":
+            if mode == "off":
+                self.status = "off"
+                await self.apply(False, False, "mode off", force=True)
+                await self.pump.set(False, "mode off")
+                await self.kettle.set(False, "mode off")
+            else:
+                await self.boil_tick()
         elif mode == "off":
             self.status = "off"
             await self.apply(False, False, "mode off", force=True)
@@ -1472,6 +1484,7 @@ class Controller:
         snap = {
             "version": VERSION, "ts": time.time(), "uptime_s": int(time.time() - self.started),
             "batch_name": c["batch_name"], "mode": c["mode"], "status": self.status,
+            "app": c.get("app") or "chamber", "chamber_mode": c.get("chamber_mode") or "beer",
             "setpoint": c["setpoint"], "effective_setpoint": self.effective_setpoint(),
             "fermenter_temp": self.temp("fermenter"), "chamber_temp": self.temp("chamber"),
             "control_temp": self.control_temp()[0], "control_source": self.control_temp()[1],
@@ -1730,13 +1743,32 @@ class MQTTBridge:
 def set_mode(ctrl, mode):
     mode = mode.strip().lower()
     patch = {"mode": mode}
+    if mode in CHAMBER_MODES:
+        patch["app"] = "chamber"
+        patch["chamber_mode"] = mode
+    elif mode == "boil":
+        patch["app"] = "boil"
     if mode == "profile" and not ctrl.cfg.c["profile"].get("start"):
         patch["profile"] = {"start": time.time()}
         ctrl.hop_fired = {k for k in ctrl.hop_fired if not str(k).startswith("p")}
-    if mode != "boil" and ctrl.boil_clock_start is not None:
+    if mode != "boil" and (ctrl.cfg.c.get("app") or "chamber") != "boil" and ctrl.boil_clock_start is not None:
         ctrl.boil_clock_start = None
         ctrl.save_state()
     ctrl.cfg.update(patch)
+
+
+def set_app(ctrl, app):
+    app = "boil" if str(app).strip().lower() == "boil" else "chamber"
+    if app == "boil":
+        ctrl.cfg.update({"app": "boil", "mode": "boil"})
+    else:
+        prev = ctrl.cfg.c.get("chamber_mode") or "beer"
+        if prev not in CHAMBER_MODES:
+            prev = "beer"
+        ctrl.cfg.update({"app": "chamber", "mode": prev})
+        if ctrl.boil_clock_start is not None:
+            ctrl.boil_clock_start = None
+            ctrl.save_state()
 
 
 # --------------------------------------------------------------------------- Web
@@ -1805,6 +1837,8 @@ def make_app(ctrl: Controller):
                 ctrl.cfg.update({"fg_target": float(d["fg_target"])})
             if "mode" in d:
                 set_mode(ctrl, d["mode"])
+            if "app" in d:
+                set_app(ctrl, d["app"])
             if "boil_setpoint" in d:
                 ctrl.cfg.update({"boil": {"setpoint": float(d["boil_setpoint"])}})
             if "pump" in d:

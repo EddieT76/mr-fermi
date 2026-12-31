@@ -27,6 +27,12 @@ summary{cursor:pointer;font-weight:600}.outlet{display:flex;justify-content:spac
 canvas{width:100%;height:260px;display:block}.alarm{color:var(--bad)}.ev{font-size:13px;color:var(--mut);font-family:ui-monospace,monospace}
 table{width:100%;border-collapse:collapse}td,th{padding:4px;text-align:left;font-size:14px}#toast{position:fixed;bottom:16px;right:16px;padding:10px 14px;border-radius:9px;background:var(--amber);color:#000;display:none}
 .banner{background:#4a3410;border:1px solid var(--amber);padding:8px 12px;border-radius:9px;margin-bottom:12px}
+.apps{display:flex;gap:10px;max-width:1150px;margin:0 auto;padding:12px 16px 0}
+.appbtn{flex:1;padding:16px 14px;border-radius:12px;font-weight:700;font-size:16px;border:2px solid var(--line);background:var(--card);color:var(--fg)}
+.appbtn.on{background:#2e6b3a;border-color:var(--ok);color:#fff}
+.appbtn.boil.on{background:#8a3220;border-color:var(--hot);color:#fff}
+body.app-boil{--bg:#18110e;--card:#241c18}
+.h1sub{font-size:13px;color:var(--mut);font-weight:400}
 .hbtn{width:26px;height:26px;padding:0;border-radius:99px;font-weight:700;font-size:14px;line-height:24px;flex:none}
 summary{display:flex;align-items:center;gap:8px}
 #help{display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:40;align-items:flex-start;justify-content:center;padding:24px 12px;overflow:auto}
@@ -40,7 +46,7 @@ summary{display:flex;align-items:center;gap:8px}
 </head>
 <body>
 <header>
-  <h1>🍺 <span id="batch">Fermenter</span></h1>
+  <h1 id="h1">🍺 <span id="batch">Fermenter</span></h1>
   <span id="status" class="pill">…</span>
   <span id="mode" class="pill"></span>
   <span id="mqtt" class="pill"></span>
@@ -50,9 +56,14 @@ summary{display:flex;align-items:center;gap:8px}
   <button class="hbtn" onclick="help('overview')" title="What is this?">?</button>
   <span class="lbl" id="upd"></span>
 </header>
+<nav class="apps">
+  <button type="button" id="appFerm" class="appbtn on" onclick="setApp('chamber')">🍺 Fermentation chamber</button>
+  <button type="button" id="appBoil" class="appbtn boil" onclick="setApp('boil')">🔥 Wort boiler</button>
+</nav>
 <main>
   <div id="dryrun" class="banner" style="display:none">⚠️ <b>Dry run</b>: relays are NOT being driven. Turn it off under Relays once the plug-in box wiring is checked.</div>
   <div id="hold" class="banner" style="display:none"></div>
+  <div id="uiChamber">
   <div class="grid">
     <div class="card"><div class="lbl" id="fermlbl">Fermenter probe <button class="hbtn" onclick="help('probe')">?</button></div><div class="big" id="ferm">–</div><div class="lbl" id="fermsub"></div></div>
     <div class="card"><div class="lbl">Chamber air <button class="hbtn" onclick="help('air')">?</button></div><div class="big" id="air">–</div></div>
@@ -67,8 +78,7 @@ summary{display:flex;align-items:center;gap:8px}
       <label>Mode<select id="c_mode">
         <option value="off">Off</option><option value="beer">Beer (fermenter probe)</option>
         <option value="chamber">Chamber (air probe)</option><option value="profile">Profile</option>
-        <option value="manual">Manual</option>
-        <option value="boil">Wort boiler (CH1 + Shelly 3/4)</option></select></label>
+        <option value="manual">Manual</option></select></label>
       <label id="spLbl">Setpoint °C</label>
       <div class="row"><button onclick="nudge(-0.5)">−</button><input id="c_sp" type="number" step="0.5" style="width:90px"><button onclick="nudge(0.5)">+</button><button class="pri" onclick="setSp()">Set</button></div>
       <div id="fgRow">
@@ -77,20 +87,12 @@ summary{display:flex;align-items:center;gap:8px}
       <div class="lbl" id="profG" style="margin-top:6px">gravity —</div>
       </div>
       <div class="lbl" id="learn" style="margin-top:8px"></div>
-      <div id="boilBox" style="display:none;margin-top:10px">
-        <label style="margin-top:8px"><input id="c_pump" type="checkbox" onchange="ctl({pump:this.checked})"> Recirc pump (Shelly ch 3)</label>
-        <div class="row" style="margin-top:8px"><button class="pri" onclick="ctl({boil_timer:'start'})">Start hop timer</button><button onclick="ctl({boil_timer:'stop'})">Reset timer</button></div>
-        <div class="lbl" id="boilHint">− / + / Set above is the kettle target (CH1). Hop clock starts at setpoint. Max 108 °C kills the element.</div>
-        <div class="lbl" id="hopHint" style="margin-top:6px"></div>
-      </div>
     </div>
-    <div class="card">
+    <div class="card" id="chamberOutlets">
       <div class="outlet"><span><span id="d_fridge" class="dot cold"></span><b>Fridge</b> <span class="lbl" id="t_fridge"></span></span>
         <span class="row"><button class="man" onclick="manual('fridge',true)">On</button><button class="man" onclick="manual('fridge',false)">Off</button></span></div>
       <div class="outlet" style="margin-top:10px"><span><span id="d_heater" class="dot hot"></span><b>Heater</b> <span class="lbl" id="t_heater"></span></span>
         <span class="row"><button class="man" onclick="manual('heater',true)">On</button><button class="man" onclick="manual('heater',false)">Off</button></span></div>
-      <div class="outlet" style="margin-top:10px"><span><span id="d_pump" class="dot cold"></span><b>Pump</b> <span class="lbl" id="t_pump"></span></span></div>
-      <div class="outlet" style="margin-top:10px"><span><span id="d_kettle" class="dot hot"></span><b>Element</b> <span class="lbl" id="t_kettle"></span></span></div>
       <div class="lbl" style="margin-top:10px">Resync: if the plug-in box disagrees, tell the controller what the outlet <i>really</i> is (no pulse): <button class="hbtn" onclick="help('outlets')">?</button></div>
       <div class="row" style="margin-top:6px"><button onclick="resync('fridge',true)">Fridge is ON</button><button onclick="resync('fridge',false)">Fridge is OFF</button>
         <button onclick="resync('heater',true)">Heater is ON</button><button onclick="resync('heater',false)">Heater is OFF</button></div>
@@ -101,10 +103,38 @@ summary{display:flex;align-items:center;gap:8px}
   <h2>History <button class="hbtn" onclick="help('history')">?</button> <select id="hrs" style="width:auto" onchange="loadHist()"><option value="6">6 h</option><option value="24" selected>24 h</option><option value="72">3 d</option><option value="168">7 d</option></select></h2>
   <div class="card"><canvas id="chart"></canvas>
     <div class="lbl"><span style="color:var(--amber)">■</span> fermenter <span style="color:#bbb">■</span> air <span style="color:var(--ok)">- -</span> target <span style="color:#c58cf0">■</span> gravity (right) · bars: <span style="color:var(--cold)">cooling</span> / <span style="color:var(--hot)">heating</span></div></div>
+  </div>
+
+  <div id="uiBoil" style="display:none">
+    <div class="grid">
+      <div class="card"><div class="lbl">Kettle (CH1) <button class="hbtn" onclick="help('boil')">?</button></div><div class="big" id="kett">–</div><div class="lbl">PT100 channel 1 in the pot</div></div>
+      <div class="card"><div class="lbl">Kettle setpoint</div><div class="big" id="ktarget">–</div></div>
+      <div class="card"><div class="lbl">Pump (Shelly ch 3)</div><div class="big" id="kpump">–</div><div class="lbl" id="t_pump"></div></div>
+      <div class="card"><div class="lbl">Element (Shelly ch 4)</div><div class="big" id="kelem">–</div><div class="lbl" id="t_kettle"></div></div>
+    </div>
+    <h2>Wort boiler <button class="hbtn" onclick="help('boil')">?</button></h2>
+    <div class="grid">
+      <div class="card">
+        <label>Kettle setpoint °C</label>
+        <div class="row"><button onclick="nudgeK(-0.5)">−</button><input id="c_ksp" type="number" step="0.5" style="width:90px"><button onclick="nudgeK(0.5)">+</button><button class="pri" onclick="ctl({boil_setpoint:+val('c_ksp')})">Set</button></div>
+        <label style="margin-top:10px"><input id="c_pump" type="checkbox" onchange="ctl({pump:this.checked})"> Recirc pump</label>
+        <div class="row" style="margin-top:8px"><button class="pri" onclick="ctl({boil_timer:'start'})">Start hop timer</button><button onclick="ctl({boil_timer:'stop'})">Reset timer</button></div>
+        <div class="lbl" id="hopHint" style="margin-top:8px"></div>
+        <div class="lbl" style="margin-top:8px">Bang-bang on CH1. Max 108 °C kills the element. Chamber fridge/heater stay off.</div>
+      </div>
+      <div class="card">
+        <div class="outlet"><span><span id="d_pump" class="dot cold"></span><b>Pump</b></span></div>
+        <div class="outlet" style="margin-top:10px"><span><span id="d_kettle" class="dot hot"></span><b>Element</b></span></div>
+        <div class="lbl" style="margin-top:10px">Hop schedule is under Configuration → Wort boiler. Alarms:</div>
+        <div id="alarmsB" style="margin-top:8px">none</div>
+        <button style="margin-top:8px" onclick="api('/api/alarms/clear',{}).then(j=>{S=j;render()})">Clear latched alarms</button>
+      </div>
+    </div>
+  </div>
 
   <h2>Configuration <button class="hbtn" onclick="help('overview')">?</button></h2>
   <form id="cfg" onsubmit="return false">
-  <details open><summary><span>Batch &amp; control</span> <button type="button" class="hbtn" onclick="event.preventDefault();event.stopPropagation();help('batch')">?</button></summary><div class="fields">
+  <details class="cfg-ch" open><summary><span>Batch &amp; control</span> <button type="button" class="hbtn" onclick="event.preventDefault();event.stopPropagation();help('batch')">?</button></summary><div class="fields">
     <label>Batch name<input data-k="batch_name"></label>
     <label>Hysteresis °C (cool start)<input data-k="hysteresis" type="number" step="0.05"></label>
     <label>Heat hysteresis °C<input data-k="hysteresis_heat" type="number" step="0.05"></label>
@@ -117,7 +147,7 @@ summary{display:flex;align-items:center;gap:8px}
     <label>Heat runaway °C<input data-k="heat_runaway_c" type="number" step="0.5"></label>
     <label>Heat runaway over SP °C<input data-k="heat_runaway_over_sp" type="number" step="0.5"></label>
   </div></details>
-  <details><summary><span>Timing &amp; safety</span> <button type="button" class="hbtn" onclick="event.preventDefault();event.stopPropagation();help('timing')">?</button></summary><div class="fields">
+  <details class="cfg-ch"><summary><span>Timing &amp; safety</span> <button type="button" class="hbtn" onclick="event.preventDefault();event.stopPropagation();help('timing')">?</button></summary><div class="fields">
     <label>Compressor min off (s)<input data-k="comp_min_off_s" type="number"></label>
     <label>Compressor min on (s)<input data-k="comp_min_on_s" type="number"></label>
     <label>Heater min off (s)<input data-k="heat_min_off_s" type="number"></label>
@@ -127,7 +157,7 @@ summary{display:flex;align-items:center;gap:8px}
     <label>Trend min Δ °C<input data-k="trend_min_delta" type="number" step="0.1"></label>
     <label><input data-k="auto_resync" type="checkbox"> Auto-resync on runaway</label>
   </div></details>
-  <details><summary><span>Profile</span> <button type="button" class="hbtn" onclick="event.preventDefault();event.stopPropagation();help('profile')">?</button></summary>
+  <details class="cfg-ch"><summary><span>Profile</span> <button type="button" class="hbtn" onclick="event.preventDefault();event.stopPropagation();help('profile')">?</button></summary>
     <div class="lbl">Timed temperature schedule (Profile mode). Each step: target °C, hold hours, optional ramp-in. <b>Hop</b> + <b>At min</b> latches a hop-addition alarm that many minutes into the hold (0 = start of the hold). Use the Wort boiler hop list for a 60-minute kettle schedule.</div>
     <table><thead><tr><th>#</th><th>Temp °C</th><th>Hold h</th><th>Ramp-in h</th><th>Hop</th><th>At min</th><th></th></tr></thead><tbody id="steps"></tbody></table>
     <div class="row" style="margin-top:8px"><button onclick="addStep()">+ step</button><button onclick="ctl({profile:'start'})">Start profile now</button><button onclick="ctl({profile:'stop'})">Stop profile</button></div>
@@ -171,7 +201,7 @@ summary{display:flex;align-items:center;gap:8px}
     <label>Shelly password<input data-k="relays.shelly_password" type="password" autocomplete="new-password"></label>
   </div>
   <div class="lbl">A <b>2PM</b> does both: one IP, fridge channel 0, heater channel 1 (never the same channel). A <b>Pro 4PM</b> is the same RPC with ids 0–3 — pick two for fridge and heater; unused channels stay off. Two <b>Shelly 1</b>s use the separate host fields. Type the password here — not in chat.</div></details>
-  <details><summary><span>Wort boiler</span> <button type="button" class="hbtn" onclick="event.preventDefault();event.stopPropagation();help('boil')">?</button></summary><div class="fields">
+  <details class="cfg-boil"><summary><span>Wort boiler</span> <button type="button" class="hbtn" onclick="event.preventDefault();event.stopPropagation();help('boil')">?</button></summary><div class="fields">
     <label>Boil setpoint °C<input data-k="boil.setpoint" type="number" step="0.5"></label>
     <label>Hysteresis °C<input data-k="boil.hysteresis" type="number" step="0.1"></label>
     <label>Max °C (kill element)<input data-k="boil.max_c" type="number" step="0.5"></label>
@@ -231,14 +261,10 @@ const $=id=>document.getElementById(id), val=id=>$(id).value;
 let S={}, C={}, H=[];
 const f1=v=>v==null?'–':(+v).toFixed(1)+'°';
 const HELP={
-overview:{t:'Mr. Fermi — fermentation chamber',b:`<p>This is a <b>beer fermentation chamber controller</b>: a fridge (cool) plus a heater (heat) around a fermenter, with a probe in the beer and one in the chamber air. That is the same job as BrewPi / Inkbird dual-stage / a glycol glycol-chiller’s temp loop — keep the <i>wort</i> at a chosen °C while yeast work.</p>
-<ul>
-<li>Not a mash tun, kettle, or kegerator beer-line chiller.</li>
-<li>Not PID. It is bang-bang with hysteresis, compressor rest, coast, and learned overshoot — normal for a fridge compressor.</li>
-<li>Gravity (iSpindel) is monitoring, not temperature control. A profile only changes setpoint over time.</li>
-<li>The panel keeps running if Home Assistant is down. MQTT is optional.</li>
-</ul>
-<p class="lbl">Tap <b>?</b> on each section for that setting. Header pills: status, mode, MQTT, Wi-Fi IP, Ethernet IP.</p>`},
+overview:{t:'Mr. Fermi',b:`<p>Two separate UIs on one panel. Top buttons: <b>Fermentation chamber</b> or <b>Wort boiler</b>. They never run together — fridge/heater off in the boiler, pump/element off in the chamber.</p>
+<p>Chamber: a fridge plus heater around the fermenter (BrewPi-style). Boiler: CH1 in the kettle, Shelly PM4 ch 3 pump / ch 4 element, hop timer.</p>
+<p>The panel keeps running if Home Assistant is down. MQTT is optional.</p>
+<p class="lbl">Tap <b>?</b> on each section. Header pills: status, plant, MQTT, Wi-Fi, Ethernet.</p>`},
 probe:{t:'Fermenter probe',b:`<p>Thermowell / PT100 in the beer (CH1). In <b>Beer</b> and <b>Profile</b> this is what the fridge and heater chase (unless you blend iSpindel temp).</p>
 <ul><li>Ice-bath Offset so 0.0 °C is true ice — never use Offset to make beer match air.</li>
 <li>Open/short probes read ~−50 °C and alarm.</li></ul>`},
@@ -356,9 +382,18 @@ function toast(m,bad){const t=$('toast');t.textContent=m;t.style.background=bad?
 async function api(path,body){const r=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});const j=await r.json();if(!r.ok){toast(j.error||r.statusText,1);throw j}return j}
 const ago=ts=>{if(!ts)return '';const s=Date.now()/1000-ts;return s<120?`${s|0}s`:s<7200?`${s/60|0}m`:`${s/3600|0}h`};
 function render(){
-  $('batch').textContent=S.batch_name||'Fermenter';
+  const boil=(S.app||S.mode)==='boil';
+  document.body.classList.toggle('app-boil', boil);
+  $('appFerm').classList.toggle('on', !boil);
+  $('appBoil').classList.toggle('on', boil);
+  $('uiChamber').style.display=boil?'none':'block';
+  $('uiBoil').style.display=boil?'block':'none';
+  document.querySelectorAll('.cfg-ch').forEach(el=>el.style.display=boil?'none':'block');
+  document.querySelectorAll('.cfg-boil').forEach(el=>el.style.display=boil?'block':'none');
+  $('batch').textContent=boil?'Wort boiler':(S.batch_name||'Fermenter');
+  $('h1').firstChild.textContent=boil?'🔥 ':'🍺 ';
   const st=$('status');st.textContent=S.status;st.className='pill '+(S.status||'').split(':')[0];
-  $('mode').textContent='mode: '+S.mode;$('mqtt').textContent=S.mqtt_connected?'MQTT ✓':'MQTT ✗';
+  $('mode').textContent=boil?'wort boiler':('mode: '+S.mode);$('mqtt').textContent=S.mqtt_connected?'MQTT ✓':'MQTT ✗';
   const w=S.wifi||{};
   $('wifi').textContent=w.associated?(w.ip?('WiFi '+w.ip):('WiFi '+(w.ssid||'on'))):(w.enabled?'WiFi ✗':'WiFi off');
   const e=S.ethernet||{};
@@ -388,23 +423,28 @@ function render(){
   $('t_fridge').textContent=(S.cooling?'on ':'off ')+ago(S.fridge_changed_at);$('t_heater').textContent=(S.heating?'on ':'off ')+ago(S.heater_changed_at);
   $('d_pump').classList.toggle('on',!!S.pump);$('d_kettle').classList.toggle('on',!!S.kettle);
   $('t_pump').textContent=(S.pump?'on ':'off ')+ago(S.pump_changed_at);$('t_kettle').textContent=(S.kettle?'on ':'off ')+ago(S.kettle_changed_at);
-  $('boilBox').style.display=S.mode==='boil'?'block':'none';
-  $('fgRow').style.display=S.mode==='boil'?'none':'block';
-  $('spLbl').textContent=S.mode==='boil'?'Kettle setpoint °C':'Setpoint °C';
+  if($('kett'))$('kett').textContent=f1(S.fermenter_temp);
+  if($('ktarget'))$('ktarget').textContent=f1((S.boil&&S.boil.setpoint)||S.effective_setpoint);
+  if($('kpump'))$('kpump').textContent=S.pump?'ON':'off';
+  if($('kelem'))$('kelem').textContent=S.kettle?'ON':'off';
+  if(document.activeElement!==$('c_ksp') && $('c_ksp'))$('c_ksp').value=(S.boil&&S.boil.setpoint)||100;
   if($('c_pump') && document.activeElement!==$('c_pump'))$('c_pump').checked=!!(S.boil&&S.boil.pump);
-  if(document.activeElement!==$('c_mode'))$('c_mode').value=S.mode;
-  if(document.activeElement!==$('c_sp'))$('c_sp').value=S.mode==='boil'?((S.boil&&S.boil.setpoint)||100):S.setpoint;
+  if(document.activeElement!==$('c_mode') && S.mode!=='boil')$('c_mode').value=S.mode;
+  if(document.activeElement!==$('c_sp'))$('c_sp').value=S.setpoint;
   document.querySelectorAll('.man').forEach(b=>b.disabled=S.mode!='manual');
   if(document.activeElement!==$('c_fg'))$('c_fg').value=S.fg_target??0;
   const nh=S.next_hop;const left=S.boil_remaining_min;
-  if($('hopHint'))$('hopHint').textContent=S.mode!=='boil'?'':(left==null?'Hop timer: waiting for kettle at setpoint':('Boil '+left+' min left'+(nh?(' — next: '+nh.name+' in '+nh.in_min+' min'):'')));
-  const a=Object.entries(S.alarms||{});$('alarms').innerHTML=a.length?a.map(([k,m])=>`<div class="alarm">⚠ ${m}</div>`).join(''):'<span class="lbl">none</span>';
+  if($('hopHint'))$('hopHint').textContent=!boil?'':(left==null?'Hop timer: waiting for kettle at setpoint':('Boil '+left+' min left'+(nh?(' — next: '+nh.name+' in '+nh.in_min+' min'):'')));
+  const a=Object.entries(S.alarms||{});const ah=a.length?a.map(([k,m])=>`<div class="alarm">⚠ ${m}</div>`).join(''):'<span class="lbl">none</span>';
+  $('alarms').innerHTML=ah;if($('alarmsB'))$('alarmsB').innerHTML=ah;
   $('events').innerHTML=(S.events||[]).map(e=>`<div class="ev">${new Date(e.ts*1000).toLocaleString()} — ${e.msg}</div>`).join('');
 }
 async function refresh(){try{S=await api('/api/status');render()}catch(e){}}
 async function ctl(b){S=await api('/api/control',b);render();toast('OK')}
 function nudge(d){$('c_sp').value=(+val('c_sp')+d).toFixed(1)}
-function setSp(){const v=+val('c_sp');ctl(S.mode==='boil'?{boil_setpoint:v}:{setpoint:v})}
+function nudgeK(d){$('c_ksp').value=(+val('c_ksp')+d).toFixed(1)}
+function setSp(){ctl({setpoint:+val('c_sp')})}
+function setApp(a){ctl({app:a})}
 $('c_mode').onchange=()=>ctl({mode:val('c_mode')});
 async function manual(o,on){S=await api('/api/manual',{outlet:o,on});render()}
 async function resync(o,on){if(!confirm(`Mark ${o} as ${on?'ON':'OFF'} without pulsing?`))return;S=await api('/api/resync',{outlet:o,on});render();toast('resynced')}

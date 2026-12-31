@@ -197,12 +197,14 @@ class Panel:
         self.rects["plus"] = (580, 392, 696, 476)
         self.rects["sp"] = (156, 392, 564, 476)
         self.rects["fg"] = (360, 276, 696, 368)
-        self.rects["cool"] = (24, 492, 348, 560)
-        self.rects["heat"] = (372, 492, 696, 560)
+        self.rects["cool"] = (24, 492, 348, 548)
+        self.rects["heat"] = (372, 492, 696, 548)
         mw = (720 - 48 - 3 * 12) / 4
-        for i, name in enumerate(("off", "beer", "boil", "manual")):
+        for i, name in enumerate(("off", "beer", "chamber", "manual")):
             x0 = 24 + i * (mw + 12)
-            self.rects[f"mode_{name}"] = (x0, 636, x0 + mw, 704)
+            self.rects[f"mode_{name}"] = (x0, 564, x0 + mw, 624)
+        self.rects["app_ferm"] = (24, 636, 348, 704)
+        self.rects["app_boil"] = (372, 636, 696, 704)
         self.rects["c_on"] = (80, 340, 340, 430)
         self.rects["c_off"] = (380, 340, 640, 430)
         self.rects["c_cancel"] = (180, 450, 540, 530)
@@ -304,6 +306,7 @@ class Panel:
                     bool(st.get("pump")),
                     bool(st.get("kettle")),
                     (st.get("boil") or {}).get("setpoint"),
+                    st.get("app"),
                     tuple(
                         (e.get("id"), e.get("label"), e.get("enabled"), e.get("temp"))
                         for e in (st.get("extras") or [])
@@ -350,8 +353,9 @@ class Panel:
             self.dirty = False
             return
         d.rectangle((0, 0, W, H), fill=BG)
-        name = (st.get("batch_name") or "FERMENTER")[:16]
-        d.text((24, 18), name, font=self.f_title, fill=TEXT)
+        boil = (st.get("app") or st.get("mode") or "") == "boil"
+        name = ("WORT BOILER" if boil else (st.get("batch_name") or "FERMENTER"))[:16]
+        d.text((24, 18), name, font=self.f_title, fill=ORANGE if boil else TEXT)
         wifi = st.get("wifi") or {}
         eth = st.get("ethernet") or {}
         self.draw_wifi(368, 12, bool(wifi.get("associated") or wifi.get("ip")))
@@ -389,47 +393,57 @@ class Panel:
         meas = st.get("control_temp") if st.get("control_source") in ("average", "ispindel") else st.get("fermenter_temp")
         self.text_c((24, 128, 696, 248), fmt_temp(meas) + "°", self.f_huge)
         src = st.get("control_source") or "probe"
-        tag = "AVG °C" if src == "average" else "ISP °C" if src == "ispindel" else "FERM °C"
-        d.text((24, 250), tag, font=self.f_h, fill=MUTED)
-        air = fmt_temp(st.get("chamber_temp"))
-        isp = st.get("ispindel") or {}
-        g = isp.get("gravity")
-        gtxt = "--" if g is None else f"{float(g):.3f}"
-        d.text((24, 292), f"AIR  {air}°", font=self.f_btn, fill=ICE)
-        d.text((380, 292), f"SG  {gtxt}", font=self.f_btn, fill=TEXT)
-        try:
-            fgt = float(st.get("fg_target") or 0)
-        except (TypeError, ValueError):
-            fgt = 0.0
-        fg_on = bool(st.get("gravity_target"))
-        fgtxt = "off" if fgt <= 0 else f"{fgt:.3f}"
-        d.text((380, 328), f"FG  {fgtxt}", font=self.f_h, fill=ORANGE if fg_on else (ACCENT if fgt > 0 else MUTED))
-        it = isp.get("temperature")
-        itxt = "--.-" if it is None else fmt_temp(it)
-        try:
-            bat = None if isp.get("battery") is None else float(isp.get("battery"))
-        except (TypeError, ValueError):
-            bat = None
-        btxt = "--" if bat is None else f"{bat:.2f} V"
-        bfill = ORANGE if (bat is not None and bat < 3.6) else MUTED
-        max_age = 2700
-        try:
-            max_age = int((st.get("ispindel_max_age_s") or max_age))
-        except (TypeError, ValueError):
-            pass
-        age_txt, stale = fmt_age(isp.get("ts"), max_age)
-        extras = [e for e in (st.get("extras") or []) if e.get("enabled")]
-        if extras:
-            bits = []
-            for e in extras[:2]:
-                bits.append(f"{str(e.get('label') or e.get('id'))[:8]} {fmt_temp(e.get('temp'))}°")
-            d.text((24, 318), "   ".join(bits), font=self.f_sm, fill=MUTED)
-            isp_y = 354
+        if boil:
+            d.text((24, 250), "KETTLE °C  CH1", font=self.f_h, fill=ORANGE)
+            nh = st.get("next_hop") or {}
+            left = st.get("boil_remaining_min")
+            hop_l = "hop timer: heat to setpoint" if left is None else f"boil {left} min left"
+            if nh.get("name"):
+                hop_l += f"  next {nh.get('name')} in {nh.get('in_min')}m"
+            d.text((24, 292), hop_l[:42], font=self.f_sm, fill=TEXT)
         else:
-            isp_y = 338
-        d.text((24, isp_y), f"iSpindel  {itxt}°", font=self.f_sm, fill=TEXT)
-        d.text((300, isp_y), btxt, font=self.f_sm, fill=bfill)
-        d.text((470, isp_y), age_txt, font=self.f_sm, fill=MUTED if stale else TEXT)
+            tag = "AVG °C" if src == "average" else "ISP °C" if src == "ispindel" else "FERM °C"
+            d.text((24, 250), tag, font=self.f_h, fill=MUTED)
+            air = fmt_temp(st.get("chamber_temp"))
+            isp = st.get("ispindel") or {}
+            g = isp.get("gravity")
+            gtxt = "--" if g is None else f"{float(g):.3f}"
+            d.text((24, 292), f"AIR  {air}°", font=self.f_btn, fill=ICE)
+            d.text((380, 292), f"SG  {gtxt}", font=self.f_btn, fill=TEXT)
+        if not boil:
+            try:
+                fgt = float(st.get("fg_target") or 0)
+            except (TypeError, ValueError):
+                fgt = 0.0
+            fg_on = bool(st.get("gravity_target"))
+            fgtxt = "off" if fgt <= 0 else f"{fgt:.3f}"
+            d.text((380, 328), f"FG  {fgtxt}", font=self.f_h, fill=ORANGE if fg_on else (ACCENT if fgt > 0 else MUTED))
+            it = isp.get("temperature")
+            itxt = "--.-" if it is None else fmt_temp(it)
+            try:
+                bat = None if isp.get("battery") is None else float(isp.get("battery"))
+            except (TypeError, ValueError):
+                bat = None
+            btxt = "--" if bat is None else f"{bat:.2f} V"
+            bfill = ORANGE if (bat is not None and bat < 3.6) else MUTED
+            max_age = 2700
+            try:
+                max_age = int((st.get("ispindel_max_age_s") or max_age))
+            except (TypeError, ValueError):
+                pass
+            age_txt, stale = fmt_age(isp.get("ts"), max_age)
+            extras = [e for e in (st.get("extras") or []) if e.get("enabled")]
+            if extras:
+                bits = []
+                for e in extras[:2]:
+                    bits.append(f"{str(e.get('label') or e.get('id'))[:8]} {fmt_temp(e.get('temp'))}°")
+                d.text((24, 318), "   ".join(bits), font=self.f_sm, fill=MUTED)
+                isp_y = 354
+            else:
+                isp_y = 338
+            d.text((24, isp_y), f"iSpindel  {itxt}°", font=self.f_sm, fill=TEXT)
+            d.text((300, isp_y), btxt, font=self.f_sm, fill=bfill)
+            d.text((470, isp_y), age_txt, font=self.f_sm, fill=MUTED if stale else TEXT)
 
         self.rrect(self.rects["minus"], CARD, radius=16)
         self.rrect(self.rects["plus"], CARD, radius=16)
@@ -438,12 +452,12 @@ class Panel:
         self.text_c(self.rects["plus"], "+", self.f_vol)
         sp = fmt_temp(st.get("effective_setpoint") or st.get("setpoint"))
         self.text_c(self.rects["sp"],
-                    ("BOIL  " if (st.get("mode") or "") == "boil" else "TARGET  ") + sp + "°",
+                    ("BOIL  " if boil else "TARGET  ") + sp + "°",
                     self.f_btn)
 
         cool = bool(st.get("cooling"))
         heat = bool(st.get("heating"))
-        if (st.get("mode") or "") == "boil":
+        if boil:
             cool, heat = bool(st.get("pump")), bool(st.get("kettle"))
             self.rrect(self.rects["cool"], ICE if cool else CARD, radius=16)
             self.rrect(self.rects["heat"], ORANGE if heat else CARD, radius=16)
@@ -455,31 +469,17 @@ class Panel:
             self.text_c(self.rects["cool"], "COOL", self.f_btn, TEXT if cool else MUTED)
             self.text_c(self.rects["heat"], "HEAT", self.f_btn, TEXT if heat else MUTED)
 
-        self.rrect((24, 572, 696, 624), CARD, radius=10)
-        nums = []
-        for p in self.ferm_hist:
-            if isinstance(p, dict) and p.get("ferm") is not None:
-                try:
-                    nums.append(float(p["ferm"]))
-                except (TypeError, ValueError):
-                    pass
-        if len(nums) >= 2:
-            lo, hi = min(nums), max(nums)
-            if hi - lo < 0.4:
-                hi = lo + 0.4
-            path = []
-            n = len(nums)
-            for i, v in enumerate(nums):
-                x = 32 + 656 * i / (n - 1)
-                y = 620 - 40 * ((v - lo) / (hi - lo))
-                path.append((x, y))
-            d.line(path, fill=ACCENT, width=3)
+        if not boil:
+            mode = st.get("mode") or "off"
+            for name in ("off", "beer", "chamber", "manual"):
+                box = self.rects[f"mode_{name}"]
+                self.rrect(box, ACCENT if mode == name else CARD, radius=14)
+                self.text_c(box, name.upper(), self.f_sm)
 
-        mode = st.get("mode") or "off"
-        for name in ("off", "beer", "boil", "manual"):
-            box = self.rects[f"mode_{name}"]
-            self.rrect(box, ACCENT if mode == name else CARD, radius=14)
-            self.text_c(box, name.upper(), self.f_sm)
+        self.rrect(self.rects["app_ferm"], ACCENT if not boil else CARD, radius=16)
+        self.rrect(self.rects["app_boil"], ORANGE if boil else CARD, radius=16)
+        self.text_c(self.rects["app_ferm"], "CHAMBER", self.f_btn, TEXT if not boil else MUTED)
+        self.text_c(self.rects["app_boil"], "BOILER", self.f_btn, TEXT if boil else MUTED)
 
         if not self.ferm_ok:
             d.text((24, 100), self.ferm_err or "API offline", font=self.f_sm, fill=RED)
@@ -543,7 +543,7 @@ class Panel:
             self.http("POST", "/api/control", {"profile": "stop"})
             self.poll(force=True)
             return
-        if self.hit("fg", x, y):
+        if self.hit("fg", x, y) and (st.get("app") or st.get("mode")) != "boil":
             try:
                 self.fg_edit = f"{float(st.get('fg_target') or 0):.3f}"
             except (TypeError, ValueError):
@@ -555,7 +555,7 @@ class Panel:
             self.dirty = True
             return
         if self.hit("minus", x, y) or self.hit("plus", x, y):
-            boil = (st.get("mode") or "") == "boil"
+            boil = (st.get("app") or st.get("mode") or "") == "boil"
             try:
                 if boil:
                     sp = float((st.get("boil") or {}).get("setpoint") or 100)
@@ -570,12 +570,20 @@ class Panel:
                 self.http("POST", "/api/control", {"setpoint": round(sp + delta, 1)})
             self.poll(force=True)
             return
-        if self.hit("cool", x, y) and (st.get("mode") or "") == "boil":
+        if self.hit("cool", x, y) and (st.get("app") or st.get("mode") or "") == "boil":
             self.http("POST", "/api/control", {"pump": not bool(st.get("pump") or (st.get("boil") or {}).get("pump"))})
             self.poll(force=True)
             return
-        for name in ("off", "beer", "boil", "manual"):
-            if self.hit(f"mode_{name}", x, y):
+        if self.hit("app_ferm", x, y):
+            self.http("POST", "/api/control", {"app": "chamber"})
+            self.poll(force=True)
+            return
+        if self.hit("app_boil", x, y):
+            self.http("POST", "/api/control", {"app": "boil"})
+            self.poll(force=True)
+            return
+        for name in ("off", "beer", "chamber", "manual"):
+            if self.hit(f"mode_{name}", x, y) and (st.get("app") or "") != "boil":
                 self.http("POST", "/api/control", {"mode": name})
                 self.poll(force=True)
                 return
