@@ -43,15 +43,15 @@ try:
 except Exception:  # pragma: no cover
     mqtt = None
 
-VERSION = "0.2.16"
+VERSION = "0.2.17"
 FACTORY_PIN = "1988"
 PROJECT_URL = "https://github.com/EddieT76/mr-fermi"
 log = logging.getLogger("fermenter")
 
 DEFAULTS = {
     "batch_name": "",
-    "mode": "off",              # off | beer | chamber | profile | manual
-    "setpoint": 18.0,           # °C
+    "mode": "off",              # off | beer | chamber | profile | manual | boil
+    "setpoint": 18.0,           # °C  (chamber / beer)
     "fg_target": 0.0,           # finishing SG (or °P); 0 = gravity alarm off
     "hysteresis": 0.3,          # start cooling > sp+h, heating < sp-h_heat
     "hysteresis_heat": 0.2,     # tighter heat start (heater cycles cheaply)
@@ -116,12 +116,21 @@ DEFAULTS = {
         "discovery": True, "ispindel_topic": "ispindel/#",
     },
     "profile": {
-        "start": None,   # epoch seconds when the profile was started
+        "start": None,
         "steps": [
             {"temp": 18.0, "hours": 96, "ramp_hours": 0},
             {"temp": 21.0, "hours": 48, "ramp_hours": 24},
             {"temp": 2.0, "hours": 72, "ramp_hours": 0},
         ],
+    },
+    "boil": {
+        "setpoint": 100.0,
+        "hysteresis": 0.4,
+        "max_c": 108.0,          # latch + kill element
+        "pump_channel": 2,       # Shelly PM4 id 2 = faceplate channel 3
+        "heater_channel": 3,     # id 3 = channel 4
+        "pump": True,            # recirc pump
+        "pump_with_heat": False, # if true, pump follows the element
     },
     "web": {"port": 8080, "password": ""},
     "wifi": {
@@ -142,7 +151,7 @@ DEFAULTS = {
 }
 SECRET_KEYS = {("mqtt", "password"), ("web", "password"), ("wifi", "password"),
                ("relays", "shelly_password")}
-MODES = ("off", "beer", "chamber", "profile", "manual")
+MODES = ("off", "beer", "chamber", "profile", "manual", "boil")
 
 
 def deep_merge(base, over):
@@ -307,7 +316,17 @@ class ToggleOutlet:
         return self._relays().get("drive") or "pulse"
 
     def _backend(self):
+        if self.name in ("pump", "kettle"):
+            return "shelly"
         return self._relays().get("backend") or "gpio"
+
+    def _shelly_channel(self):
+        if self.name in ("pump", "kettle"):
+            b = self.ctrl.cfg.c.get("boil") or {}
+            key = "pump_channel" if self.name == "pump" else "heater_channel"
+            return int(b.get(key) if b.get(key) is not None else (2 if self.name == "pump" else 3))
+        r = self._relays()
+        return int(r.get(f"{self.name}_channel") or 0)
 
     def _shelly_http(self, want):
         r = self._relays()
@@ -316,10 +335,10 @@ class ToggleOutlet:
             raise IOError(f"shelly {self.name}: no host")
         base = host if host.startswith(("http://", "https://")) else "http://" + host
         base = base.rstrip("/")
-        ch = int(r.get(f"{self.name}_channel") or 0)
+        ch = self._shelly_channel()
         model = (r.get("shelly_model") or "2pm").lower()
         gen = str(r.get("shelly_gen") or "2")
-        if model in ("2pm", "4pro", "plus", "pro"):
+        if model in ("2pm", "4pro", "plus", "pro") or self.name in ("pump", "kettle"):
             gen = "2"
         if gen == "1":
             url = f"{base}/relay/{ch}?turn={'on' if want else 'off'}"
@@ -434,6 +453,8 @@ class Controller:
         else:
             self.fridge = ToggleOutlet("fridge", GPIO(r["gpio_base"], r["fridge_gpio"], r["active_high"]), self)
             self.heater = ToggleOutlet("heater", GPIO(r["gpio_base"], r["heater_gpio"], r["active_high"]), self)
+        self.pump = ToggleOutlet("pump", None, self)
+        self.kettle = ToggleOutlet("kettle", None, self)
         self.load_state()
 
     # ---- persistence: the STI-PC keeps its state if only the panel reboots
@@ -443,7 +464,7 @@ class Controller:
 
     def save_state(self):
         st = {o.name: {"on": o.on, "changed_at": o.changed_at, "off_since": o.off_since}
-              for o in (self.fridge, self.heater)}
+              for o in (self.fridge, self.heater, self.pump, self.kettle)}
         st["cool_overshoots"] = list(self.cool_overshoots)
         st["heat_overshoots"] = list(self.heat_overshoots)
         tmp = os.path.join(self.data_dir, "state.json.tmp")
@@ -456,7 +477,7 @@ class Controller:
         if os.path.exists(p):
             try:
                 st = json.load(open(p))
-                for o in (self.fridge, self.heater):
+                for o in (self.fridge, self.heater, self.pump, self.kettle):
                     s = st.get(o.name, {})
                     o.on = bool(s.get("on", False))
                     o.changed_at = s.get("changed_at", 0)
@@ -643,12 +664,16 @@ class Controller:
         if c["mode"] == "profile":
             t, _ = self.profile_target()
             return round(t, 2) if t is not None else c["setpoint"]
+        if c["mode"] == "boil":
+            return float((c.get("boil") or {}).get("setpoint") or 100)
         return c["setpoint"]
 
     def outlet_change_hook(self):
         pass
 
     def on_outlet_change(self, outlet, on):
+        if outlet.name not in ("fridge", "heater"):
+            return
         air = self.temp("chamber")
         if on and air is not None:
             self.trend[outlet.name] = (time.time(), air)
@@ -710,6 +735,8 @@ class Controller:
     async def heat_runaway_guard(self, air, wort):
         """Hard thermal-runaway for heat: latch, kill heater, MQTT/HA alarm."""
         c = self.cfg.c
+        if c.get("mode") == "boil":
+            return
         if "heat_runaway" in self.alarms:
             if self.heater.on:
                 await self.heater.set(False, "heat runaway lock")
@@ -996,12 +1023,20 @@ class Controller:
 
         mode, sp = c["mode"], self.effective_setpoint()
         self.hold = None
-        if mode == "off":
+        if mode == "boil":
+            await self.boil_tick()
+        elif mode == "off":
             self.status = "off"
             await self.apply(False, False, "mode off", force=True)
+            await self.pump.set(False, "mode off")
+            await self.kettle.set(False, "mode off")
         elif mode == "manual":
             self.status = "manual"
+            await self.pump.set(False, "not boil")
+            await self.kettle.set(False, "not boil")
         else:
+            await self.pump.set(False, "chamber mode")
+            await self.kettle.set(False, "chamber mode")
             if mode == "chamber":
                 ctl = air
                 src = "air"
@@ -1051,6 +1086,41 @@ class Controller:
             self.alarm("fermentation_complete",
                        "gravity stable - fermentation looks complete" if self.fermentation_stable() else None)
             self.check_fg_target()
+
+    async def boil_tick(self):
+        """Wort boiler: CH1 kettle temp, Shelly PM4 ch 3 pump / ch 4 element."""
+        await self.fridge.set(False, "boil: chamber off")
+        await self.heater.set(False, "boil: chamber off")
+        kettle = self.temp("fermenter")
+        b = self.cfg.c.get("boil") or {}
+        sp = float(b.get("setpoint") or 100)
+        h = float(b.get("hysteresis") or 0.4)
+        mx = float(b.get("max_c") or 108)
+        if kettle is None:
+            self.alarm("boil_sensor", "CH1 kettle probe down — element off")
+            await self.kettle.set(False, "no CH1")
+            await self.pump.set(False, "no CH1")
+            self.status = "boil: no CH1"
+            return
+        self.alarm("boil_sensor")
+        if kettle >= mx:
+            self.alarm("boil_runaway", f"KETTLE {kettle:.1f} ≥ {mx:.0f}°C — element off")
+        if "boil_runaway" in self.alarms:
+            await self.kettle.set(False, "boil runaway")
+            await self.pump.set(False, "boil runaway")
+            self.status = "boil: runaway"
+            return
+        if self.kettle.on:
+            want = kettle < sp
+        else:
+            want = kettle < sp - h
+        await self.kettle.set(want, "boil")
+        if b.get("pump_with_heat"):
+            pump_want = want
+        else:
+            pump_want = bool(b.get("pump"))
+        await self.pump.set(pump_want, "boil pump")
+        self.status = "boiling" if want else ("pump" if pump_want else "boil idle")
 
     async def run_loop(self):
         nxt_hist = 0
@@ -1293,7 +1363,9 @@ class Controller:
             "fermenter_temp": self.temp("fermenter"), "chamber_temp": self.temp("chamber"),
             "control_temp": self.control_temp()[0], "control_source": self.control_temp()[1],
             "cooling": self.fridge.on, "heating": self.heater.on,
+            "pump": self.pump.on, "kettle": self.kettle.on,
             "fridge_changed_at": self.fridge.changed_at, "heater_changed_at": self.heater.changed_at,
+            "pump_changed_at": self.pump.changed_at, "kettle_changed_at": self.kettle.changed_at,
             "dry_run": c["dry_run"],
             "ispindel": self._ispindel_public(),
             "gravity_unit": c["ispindel"]["gravity_unit"],
@@ -1321,6 +1393,15 @@ class Controller:
             "heat_runaway": "heat_runaway" in self.alarms,
             "gravity_target": "gravity_target" in self.alarms,
             "fg_target": float(c.get("fg_target") or (c.get("profile") or {}).get("fg_target") or 0),
+            "boil": {
+                "setpoint": float((c.get("boil") or {}).get("setpoint") or 100),
+                "hysteresis": float((c.get("boil") or {}).get("hysteresis") or 0.4),
+                "max_c": float((c.get("boil") or {}).get("max_c") or 108),
+                "pump_channel": int((c.get("boil") or {}).get("pump_channel") or 2),
+                "heater_channel": int((c.get("boil") or {}).get("heater_channel") or 3),
+                "pump": bool((c.get("boil") or {}).get("pump")),
+            },
+            "boil_runaway": "boil_runaway" in self.alarms,
         }
         for e in extras:
             snap[f"{e['id']}_temp"] = e["temp"] if e.get("enabled") else None
@@ -1362,7 +1443,7 @@ class Controller:
 
     async def shutdown(self):
         self.event("shutdown: switching outlets off")
-        for o in (self.fridge, self.heater):
+        for o in (self.fridge, self.heater, self.pump, self.kettle):
             if o.on:
                 await o.set(False, "shutdown")
 
@@ -1425,6 +1506,9 @@ class MQTTBridge:
             elif topic == f"{self.base}/set/setpoint":
                 ctrl.cfg.update({"setpoint": float(payload)})
                 ctrl.event(f"setpoint {payload} via MQTT")
+            elif topic == f"{self.base}/set/boil_setpoint":
+                ctrl.cfg.update({"boil": {"setpoint": float(payload)}})
+                ctrl.event(f"boil setpoint {payload} via MQTT")
             elif topic == f"{self.base}/set/mode":
                 set_mode(ctrl, payload)
                 ctrl.event(f"mode {payload} via MQTT")
@@ -1445,6 +1529,8 @@ class MQTTBridge:
             self.cli.publish(f"{self.base}/alarm/heat_runaway", hr, retain=True)
             gt = "ON" if "gravity_target" in (s.get("alarms") or {}) else "OFF"
             self.cli.publish(f"{self.base}/alarm/gravity_target", gt, retain=True)
+            br = "ON" if "boil_runaway" in (s.get("alarms") or {}) else "OFF"
+            self.cli.publish(f"{self.base}/alarm/boil_runaway", br, retain=True)
             self.last_payload, self.last_pub = core, time.time()
 
     def discovery(self):
@@ -1489,6 +1575,17 @@ class MQTTBridge:
              "value_template": "{{ value_json.setpoint }}"}),
             ("select", "mode", {"name": "Mode", "options": list(MODES), "command_topic": f"{b}/set/mode",
              "value_template": "{{ value_json.mode }}"}),
+            ("binary_sensor", "pump", {"name": "Wort pump",
+             "value_template": "{{ 'ON' if value_json.pump else 'OFF' }}"}),
+            ("binary_sensor", "kettle", {"name": "Wort element",
+             "value_template": "{{ 'ON' if value_json.kettle else 'OFF' }}"}),
+            ("number", "boil_setpoint", {"name": "Boil setpoint", "min": 20, "max": 110, "step": 0.5, "mode": "box",
+             "unit_of_measurement": "°C", "command_topic": f"{b}/set/boil_setpoint",
+             "value_template": "{{ value_json.boil.setpoint }}"}),
+            ("binary_sensor", "boil_runaway", {"name": "Boil thermal runaway", "device_class": "problem",
+             "icon": "mdi:fire-alert",
+             "state_topic": f"{b}/alarm/boil_runaway",
+             "payload_on": "ON", "payload_off": "OFF"}),
         ]
         for e in self.ctrl.extras_public():
             if not e.get("enabled"):
@@ -1578,6 +1675,10 @@ def make_app(ctrl: Controller):
                 ctrl.cfg.update({"fg_target": float(d["fg_target"])})
             if "mode" in d:
                 set_mode(ctrl, d["mode"])
+            if "boil_setpoint" in d:
+                ctrl.cfg.update({"boil": {"setpoint": float(d["boil_setpoint"])}})
+            if "pump" in d:
+                ctrl.cfg.update({"boil": {"pump": bool(d["pump"])}})
             if d.get("profile") == "start":
                 ctrl.cfg.update({"profile": {"start": time.time()}, "mode": "profile"})
             elif d.get("profile") == "stop":
@@ -1616,7 +1717,7 @@ def make_app(ctrl: Controller):
 
     async def post_clear(request):
         for k in list(ctrl.alarms):
-            if k.endswith("_stuck_on") or k.endswith("_no_effect") or k in ("heat_runaway", "gravity_target"):
+            if k.endswith("_stuck_on") or k.endswith("_no_effect") or k in ("heat_runaway", "gravity_target", "boil_runaway"):
                 ctrl.alarm(k)
         return web.json_response(ctrl.snapshot())
 

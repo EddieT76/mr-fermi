@@ -67,19 +67,28 @@ summary{display:flex;align-items:center;gap:8px}
       <label>Mode<select id="c_mode">
         <option value="off">Off</option><option value="beer">Beer (fermenter probe)</option>
         <option value="chamber">Chamber (air probe)</option><option value="profile">Profile</option>
-        <option value="manual">Manual</option></select></label>
+        <option value="manual">Manual</option>
+        <option value="boil">Wort boiler (CH1 + Shelly 3/4)</option></select></label>
       <label>Setpoint °C</label>
       <div class="row"><button onclick="nudge(-0.5)">−</button><input id="c_sp" type="number" step="0.1" style="width:90px"><button onclick="nudge(0.5)">+</button><button class="pri" onclick="ctl({setpoint:+val('c_sp')})">Set</button></div>
       <label>Finishing gravity (0 = off)</label>
       <div class="row"><input id="c_fg" type="number" step="0.001" style="width:90px"><button class="pri" onclick="ctl({fg_target:+val('c_fg')})">Set</button></div>
       <div class="lbl" id="profG" style="margin-top:6px">gravity —</div>
       <div class="lbl" id="learn" style="margin-top:8px"></div>
+      <div id="boilBox" style="display:none;margin-top:10px">
+        <label>Boil setpoint °C</label>
+        <div class="row"><input id="c_boil" type="number" step="0.5" style="width:90px"><button class="pri" onclick="ctl({boil_setpoint:+val('c_boil')})">Set</button></div>
+        <label style="margin-top:8px"><input id="c_pump" type="checkbox" onchange="ctl({pump:this.checked})"> Recirc pump (Shelly ch 3)</label>
+        <div class="lbl" id="boilHint">Element is bang-bang on CH1. Max 108 °C kills it. Chamber fridge/heater stay off.</div>
+      </div>
     </div>
     <div class="card">
       <div class="outlet"><span><span id="d_fridge" class="dot cold"></span><b>Fridge</b> <span class="lbl" id="t_fridge"></span></span>
         <span class="row"><button class="man" onclick="manual('fridge',true)">On</button><button class="man" onclick="manual('fridge',false)">Off</button></span></div>
       <div class="outlet" style="margin-top:10px"><span><span id="d_heater" class="dot hot"></span><b>Heater</b> <span class="lbl" id="t_heater"></span></span>
         <span class="row"><button class="man" onclick="manual('heater',true)">On</button><button class="man" onclick="manual('heater',false)">Off</button></span></div>
+      <div class="outlet" style="margin-top:10px"><span><span id="d_pump" class="dot cold"></span><b>Pump</b> <span class="lbl" id="t_pump"></span></span></div>
+      <div class="outlet" style="margin-top:10px"><span><span id="d_kettle" class="dot hot"></span><b>Element</b> <span class="lbl" id="t_kettle"></span></span></div>
       <div class="lbl" style="margin-top:10px">Resync: if the plug-in box disagrees, tell the controller what the outlet <i>really</i> is (no pulse): <button class="hbtn" onclick="help('outlets')">?</button></div>
       <div class="row" style="margin-top:6px"><button onclick="resync('fridge',true)">Fridge is ON</button><button onclick="resync('fridge',false)">Fridge is OFF</button>
         <button onclick="resync('heater',true)">Heater is ON</button><button onclick="resync('heater',false)">Heater is OFF</button></div>
@@ -160,6 +169,15 @@ summary{display:flex;align-items:center;gap:8px}
     <label>Shelly password<input data-k="relays.shelly_password" type="password" autocomplete="new-password"></label>
   </div>
   <div class="lbl">A <b>2PM</b> does both: one IP, fridge channel 0, heater channel 1 (never the same channel). A <b>Pro 4PM</b> is the same RPC with ids 0–3 — pick two for fridge and heater; unused channels stay off. Two <b>Shelly 1</b>s use the separate host fields. Type the password here — not in chat.</div></details>
+  <details><summary><span>Wort boiler</span> <button type="button" class="hbtn" onclick="event.preventDefault();event.stopPropagation();help('boil')">?</button></summary><div class="fields">
+    <label>Boil setpoint °C<input data-k="boil.setpoint" type="number" step="0.5"></label>
+    <label>Hysteresis °C<input data-k="boil.hysteresis" type="number" step="0.1"></label>
+    <label>Max °C (kill element)<input data-k="boil.max_c" type="number" step="0.5"></label>
+    <label>Pump Shelly id (ch 3 = 2)<input data-k="boil.pump_channel" type="number" min="0" max="3"></label>
+    <label>Element Shelly id (ch 4 = 3)<input data-k="boil.heater_channel" type="number" min="0" max="3"></label>
+    <label><input data-k="boil.pump" type="checkbox"> Pump on in boil mode</label>
+    <label><input data-k="boil.pump_with_heat" type="checkbox"> Pump follows element</label>
+  </div><div class="lbl">Mode <b>Wort boiler</b> uses PT100 <b>CH1</b> as the kettle probe. Shelly Pro 4PM: id 0/1 stay fridge/heater; id <b>2</b> = faceplate channel 3 pump; id <b>3</b> = channel 4 element. Chamber outlets are forced off. Needs Relays backend Shelly and a shared host. Kill at max °C latches until Clear alarms.</div></details>
   <details><summary><span>iSpindel</span> <button type="button" class="hbtn" onclick="event.preventDefault();event.stopPropagation();help('ispindel')">?</button></summary><div class="fields">
     <label>Name (blank = any)<input data-k="ispindel.name"></label>
     <label>Gravity unit<select data-k="ispindel.gravity_unit"><option>SG</option><option>P</option></select></label>
@@ -226,15 +244,14 @@ gravity:{t:'Gravity',b:`<p>Last hydrometer / iSpindel / GravityMon reading. Yeas
 <li>Finishing-gravity alarm is under Control, not here.</li></ul>`},
 control:{t:'Control',b:`<p><b>Mode</b></p>
 <ul>
-<li><b>Off</b> — no cooling or heating.</li>
+<li><b>Off</b> — no cooling, heating, pump, or element.</li>
 <li><b>Beer</b> — control the fermenter probe (the beer). Use this for fermentation.</li>
 <li><b>Chamber</b> — control air only (empty box / crash the fridge).</li>
 <li><b>Profile</b> — Beer control, but setpoint walks the temperature schedule.</li>
 <li><b>Manual</b> — On/Off buttons on Fridge/Heater; interlocks still apply.</li>
+<li><b>Wort boiler</b> — CH1 is the kettle. Shelly PM4 channel 3 = recirc pump, channel 4 = element. Fridge and chamber heater stay off. Bang-bang to the boil setpoint. ≥ max °C latches boil runaway and kills the element.</li>
 </ul>
-<p><b>Setpoint</b> — beer temperature you want (°C). Ale often 18–20, lager 8–12, cold crash ~2.</p>
-<p><b>Finishing gravity</b> — when live SG falls to this (e.g. 1.012), latch an alarm that shows the current gravity. <b>0 = off</b>. Same as MQTT <code>fermenter/alarm/gravity_target</code>.</p>
-<p><b>Learned overshoot</b> — after each cool/heat stop it watches the beer and stops a bit earlier next time. Not PID.</p>`},
+<p><b>Setpoint</b> — beer/chamber target. <b>Boil setpoint</b> is separate (default 100 °C).</p>`},
 outlets:{t:'Fridge / heater / resync',b:`<p>Fridge cools the chamber; heater warms it. Never both. Relays only pulse or hold extra-low-voltage triggers — they do not switch 240 V on the panel.</p>
 <ul>
 <li><b>On/Off</b> in Manual mode only.</li>
@@ -291,6 +308,14 @@ relays:{t:'Relays',b:`<p><b>GPIO</b> (default): panel extra-low-voltage triggers
 <li><b>Shelly 1 / Plus 1</b> — two devices; fill fridge host and heater host separately.</li>
 <li><b>Dry run</b> — no GPIO and no Shelly HTTP.</li>
 <li>Pulse/Hold is GPIO only. After changing backend, Software reset.</li>
+</ul>`},
+boil:{t:'Wort boiler',b:`<p>Second controller mode. Put the kettle PT100 on <b>CH1</b>. A Shelly <b>Pro 4PM</b> runs the chamber on ids 0/1 and the boiler on ids 2/3 (faceplate channels 3 and 4).</p>
+<ul>
+<li>Mode <b>Wort boiler</b> forces fridge and chamber heater off.</li>
+<li>Element bang-bang on CH1 vs boil setpoint (default 100 °C). Not PID.</li>
+<li>Pump is a checkbox (or glass PUMP). Optional “pump follows element”.</li>
+<li>≥ max °C (108) latches <b>boil runaway</b>, kills element and pump, MQTT <code>fermenter/alarm/boil_runaway</code>. Clear alarms to resume.</li>
+<li>No CH1 reading → element and pump off.</li>
 </ul>`},
 ispindel:{t:'iSpindel / GravityMon',b:`<p>Floating hydrometer in the beer. HTTP POST to <code>/ispindel</code> on port 8080, or MQTT on the topic below.</p>
 <ul>
@@ -352,6 +377,11 @@ function render(){
   $('ispinfo').textContent=i.ts?`${i.temperature!=null?(+i.temperature).toFixed(1)+'° · ':''}${i.battery!=null?(+i.battery).toFixed(2)+'V · ':''}${ago(i.ts)} ago`:'no data yet';
   $('d_fridge').classList.toggle('on',S.cooling);$('d_heater').classList.toggle('on',S.heating);
   $('t_fridge').textContent=(S.cooling?'on ':'off ')+ago(S.fridge_changed_at);$('t_heater').textContent=(S.heating?'on ':'off ')+ago(S.heater_changed_at);
+  $('d_pump').classList.toggle('on',!!S.pump);$('d_kettle').classList.toggle('on',!!S.kettle);
+  $('t_pump').textContent=(S.pump?'on ':'off ')+ago(S.pump_changed_at);$('t_kettle').textContent=(S.kettle?'on ':'off ')+ago(S.kettle_changed_at);
+  $('boilBox').style.display=S.mode==='boil'?'block':'none';
+  if(document.activeElement!==$('c_boil') && $('c_boil'))$('c_boil').value=(S.boil&&S.boil.setpoint)||100;
+  if($('c_pump') && document.activeElement!==$('c_pump'))$('c_pump').checked=!!(S.boil&&S.boil.pump);
   document.querySelectorAll('.man').forEach(b=>b.disabled=S.mode!='manual');
   if(document.activeElement!==$('c_mode'))$('c_mode').value=S.mode;
   if(document.activeElement!==$('c_sp'))$('c_sp').value=S.setpoint;

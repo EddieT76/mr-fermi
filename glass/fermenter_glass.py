@@ -200,7 +200,7 @@ class Panel:
         self.rects["cool"] = (24, 492, 348, 560)
         self.rects["heat"] = (372, 492, 696, 560)
         mw = (720 - 48 - 3 * 12) / 4
-        for i, name in enumerate(("off", "beer", "chamber", "manual")):
+        for i, name in enumerate(("off", "beer", "boil", "manual")):
             x0 = 24 + i * (mw + 12)
             self.rects[f"mode_{name}"] = (x0, 636, x0 + mw, 704)
         self.rects["c_on"] = (80, 340, 340, 430)
@@ -301,6 +301,9 @@ class Panel:
                     int((st.get("hold") or {}).get("remaining_s") or 0) // 60,
                     st.get("fg_target"),
                     bool(st.get("gravity_target")),
+                    bool(st.get("pump")),
+                    bool(st.get("kettle")),
+                    (st.get("boil") or {}).get("setpoint"),
                     tuple(
                         (e.get("id"), e.get("label"), e.get("enabled"), e.get("temp"))
                         for e in (st.get("extras") or [])
@@ -438,10 +441,17 @@ class Panel:
 
         cool = bool(st.get("cooling"))
         heat = bool(st.get("heating"))
-        self.rrect(self.rects["cool"], ICE if cool else CARD, radius=16)
-        self.rrect(self.rects["heat"], ORANGE if heat else CARD, radius=16)
-        self.text_c(self.rects["cool"], "COOL", self.f_btn, TEXT if cool else MUTED)
-        self.text_c(self.rects["heat"], "HEAT", self.f_btn, TEXT if heat else MUTED)
+        if (st.get("mode") or "") == "boil":
+            cool, heat = bool(st.get("pump")), bool(st.get("kettle"))
+            self.rrect(self.rects["cool"], ICE if cool else CARD, radius=16)
+            self.rrect(self.rects["heat"], ORANGE if heat else CARD, radius=16)
+            self.text_c(self.rects["cool"], "PUMP", self.f_btn, TEXT if cool else MUTED)
+            self.text_c(self.rects["heat"], "ELEM", self.f_btn, TEXT if heat else MUTED)
+        else:
+            self.rrect(self.rects["cool"], ICE if cool else CARD, radius=16)
+            self.rrect(self.rects["heat"], ORANGE if heat else CARD, radius=16)
+            self.text_c(self.rects["cool"], "COOL", self.f_btn, TEXT if cool else MUTED)
+            self.text_c(self.rects["heat"], "HEAT", self.f_btn, TEXT if heat else MUTED)
 
         self.rrect((24, 572, 696, 624), CARD, radius=10)
         nums = []
@@ -464,7 +474,7 @@ class Panel:
             d.line(path, fill=ACCENT, width=3)
 
         mode = st.get("mode") or "off"
-        for name in ("off", "beer", "chamber", "manual"):
+        for name in ("off", "beer", "boil", "manual"):
             box = self.rects[f"mode_{name}"]
             self.rrect(box, ACCENT if mode == name else CARD, radius=14)
             self.text_c(box, name.upper(), self.f_sm)
@@ -543,15 +553,26 @@ class Panel:
             self.dirty = True
             return
         if self.hit("minus", x, y) or self.hit("plus", x, y):
+            boil = (st.get("mode") or "") == "boil"
             try:
-                sp = float(st.get("setpoint") or 18)
+                if boil:
+                    sp = float((st.get("boil") or {}).get("setpoint") or 100)
+                else:
+                    sp = float(st.get("setpoint") or 18)
             except (TypeError, ValueError):
-                sp = 18.0
+                sp = 100.0 if boil else 18.0
             delta = 0.5 if self.hit("plus", x, y) else -0.5
-            self.http("POST", "/api/control", {"setpoint": round(sp + delta, 1)})
+            if boil:
+                self.http("POST", "/api/control", {"boil_setpoint": round(sp + delta, 1)})
+            else:
+                self.http("POST", "/api/control", {"setpoint": round(sp + delta, 1)})
             self.poll(force=True)
             return
-        for name in ("off", "beer", "chamber", "manual"):
+        if self.hit("cool", x, y) and (st.get("mode") or "") == "boil":
+            self.http("POST", "/api/control", {"pump": not bool(st.get("pump") or (st.get("boil") or {}).get("pump"))})
+            self.poll(force=True)
+            return
+        for name in ("off", "beer", "boil", "manual"):
             if self.hit(f"mode_{name}", x, y):
                 self.http("POST", "/api/control", {"mode": name})
                 self.poll(force=True)
