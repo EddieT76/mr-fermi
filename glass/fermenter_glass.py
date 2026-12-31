@@ -403,7 +403,10 @@ class Panel:
             left = st.get("boil_remaining_min")
             hop_l = "staged timer: heat to setpoint" if left is None else f"boil {left} min left"
             if nh.get("name"):
-                hop_l += f"  next {nh.get('name')} in {nh.get('in_min')}m"
+                extra = f"  next {nh.get('name')}"
+                if nh.get("temp"):
+                    extra += f" {nh.get('temp'):g}°"
+                hop_l += extra + f" in {nh.get('in_min')}m"
             d.text((24, 292), hop_l[:42], font=self.f_sm, fill=TEXT)
         else:
             tag = "AVG °C" if src == "average" else "ISP °C" if src == "ispindel" else "FERM °C"

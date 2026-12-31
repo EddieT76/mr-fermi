@@ -214,8 +214,8 @@ summary{display:flex;align-items:center;gap:8px}
     <label><input data-k="boil.pump_with_heat" type="checkbox"> Pump follows element</label>
     <label>Boil length min (staged timer)<input data-k="boil.duration_min" type="number" step="1"></label>
   </div>
-  <div class="lbl">Staged timer uses <b>minutes remaining</b> (e.g. 60, 15, 0). Each stage can use a default name (Stage 1…) or tick <b>Custom label</b>. Clock starts at kettle setpoint, or Start staged timer.</div>
-  <table><thead><tr><th>At min left</th><th>Custom label</th><th>Label</th><th></th></tr></thead><tbody id="hops"></tbody></table>
+  <div class="lbl">Staged timer uses <b>minutes remaining</b>. Each stage has a <b>temp °C</b> (kettle setpoint when that stage hits; 0 = leave setpoint). Tick <b>Custom label</b> or leave Stage 1, 2…</div>
+  <table><thead><tr><th>At min left</th><th>Temp °C</th><th>Custom label</th><th>Label</th><th></th></tr></thead><tbody id="hops"></tbody></table>
   <div class="row" style="margin-top:8px"><button onclick="addStage()">+ stage</button></div>
   <div class="lbl">Mode <b>Wort boiler</b> uses PT100 <b>CH1</b> as the kettle probe. Shelly Pro 4PM: id 0/1 stay fridge/heater; id <b>2</b> = faceplate channel 3 pump; id <b>3</b> = channel 4 element. Chamber outlets are forced off. Needs Relays backend Shelly and a shared host. Kill at max °C latches until Clear alarms.</div></details>
   <details><summary><span>iSpindel</span> <button type="button" class="hbtn" onclick="event.preventDefault();event.stopPropagation();help('ispindel')">?</button></summary><div class="fields">
@@ -353,7 +353,7 @@ boil:{t:'Wort boiler',b:`<p>Second controller mode. Put the kettle PT100 on <b>C
 <li>Pump is a checkbox (or glass PUMP). Optional “pump follows element”.</li>
 <li>≥ max °C (108) latches <b>boil runaway</b>, kills element and pump, MQTT <code>fermenter/alarm/boil_runaway</code>. Clear alarms to resume.</li>
 <li>No CH1 reading → element and pump off.</li>
-<li><b>Staged timer</b> — minutes remaining in the boil. + stage adds a row; tick <b>Custom label</b> to name it (Magnum, whirlfloc, flameout). Unticked rows are Stage 1, Stage 2…. Clock starts when CH1 reaches setpoint, or Start staged timer. Alarm latches until Clear alarms.</li>
+<li><b>Staged timer</b> — minutes remaining. Each stage has <b>temp °C</b> (becomes the kettle setpoint when that stage hits; 0 leaves it). + stage; tick <b>Custom label</b> or Stage 1, 2…. Clock starts at CH1 setpoint or Start staged timer.</li>
 </ul>`},
 ispindel:{t:'iSpindel / GravityMon',b:`<p>Floating hydrometer in the beer. HTTP POST to <code>/ispindel</code> on port 8080, or MQTT on the topic below.</p>
 <ul>
@@ -481,15 +481,16 @@ function addStep(){$('steps').insertAdjacentHTML('beforeend',`<tr><td>+</td><td>
 function stageRow(h,n){
   const custom=h.custom===true||(h.custom!==false&&!!(h.name||h.label));
   const name=h.name||h.label||'';
-  return `<tr><td><input type="number" step="1" value="${h.at_min??0}"></td><td><input type="checkbox" data-s="custom"${custom?' checked':''} onchange="togStage(this)"></td><td><input data-s="name" value="${name}" placeholder="Stage ${n+1}" ${custom?'':'disabled'}></td><td><button onclick="this.closest('tr').remove()">✕</button></td></tr>`;
+  const temp=h.temp??100;
+  return `<tr><td><input type="number" data-s="at" step="1" value="${h.at_min??0}"></td><td><input type="number" data-s="temp" step="0.5" value="${temp}"></td><td><input type="checkbox" data-s="custom"${custom?' checked':''} onchange="togStage(this)"></td><td><input data-s="name" value="${name}" placeholder="Stage ${n+1}" ${custom?'':'disabled'}></td><td><button onclick="this.closest('tr').remove()">✕</button></td></tr>`;
 }
 function togStage(el){const inp=el.closest('tr').querySelector('[data-s=name]');inp.disabled=!el.checked;if(el.checked)inp.focus()}
-function addStage(){$('hops').insertAdjacentHTML('beforeend',stageRow({at_min:60,custom:false,name:''},$('hops').rows.length))}
+function addStage(){$('hops').insertAdjacentHTML('beforeend',stageRow({at_min:60,temp:100,custom:false,name:''},$('hops').rows.length))}
 async function saveCfg(){
   const p={};
   document.querySelectorAll('[data-k]').forEach(el=>{let v=el.type=='checkbox'?el.checked:el.value;if(el.type=='number')v=+v;put(p,el.dataset.k,v)});
   p.profile={steps:[...$('steps').rows].map(r=>{const i=r.querySelectorAll('input');return{temp:+i[0].value,hours:+i[1].value,ramp_hours:+i[2].value,hop:i[3].value,hop_min:+i[4].value||0}})};
-  p.boil=p.boil||{};p.boil.stages=[...$('hops').rows].map(r=>{const n=r.querySelector('[type=number]');const c=r.querySelector('[data-s=custom]');const t=r.querySelector('[data-s=name]');return{at_min:+n.value,custom:!!c.checked,name:t.value}});p.boil.hops=p.boil.stages;
+  p.boil=p.boil||{};p.boil.stages=[...$('hops').rows].map(r=>{const at=r.querySelector('[data-s=at]');const tp=r.querySelector('[data-s=temp]');const c=r.querySelector('[data-s=custom]');const t=r.querySelector('[data-s=name]');return{at_min:+at.value,temp:+tp.value,custom:!!c.checked,name:t.value}});p.boil.hops=p.boil.stages;
   p.modbus.sensors={};[...$('sensors').rows].forEach(r=>{
     const s={};r.querySelectorAll('input').forEach(i=>{
       if(i.dataset.s==='enabled')s.enabled=i.checked;

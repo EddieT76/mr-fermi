@@ -43,7 +43,7 @@ try:
 except Exception:  # pragma: no cover
     mqtt = None
 
-VERSION = "0.2.22"
+VERSION = "0.2.23"
 FACTORY_PIN = "1988"
 PROJECT_URL = "https://github.com/EddieT76/mr-fermi"
 log = logging.getLogger("fermenter")
@@ -135,7 +135,7 @@ DEFAULTS = {
         "pump_with_heat": False, # if true, pump follows the element
         "duration_min": 60,      # staged timer length
         "hops": [],              # legacy; prefer stages
-        "stages": [],            # [{at_min, name, custom}] minutes remaining
+        "stages": [],            # [{at_min, temp, name, custom}] minutes remaining
         "sensor_label": "Kettle",
         "pump_label": "Pump",
         "element_label": "Element",
@@ -658,13 +658,20 @@ class Controller:
             tgts = f"{tgt:.3f}" if unit == "SG" else f"{tgt:.1f}°P"
             self.alarm("gravity_target", f"Gravity at target {tgts} — now {nows}")
 
-    def _fire_hop(self, key, name, extra=""):
+    def _fire_hop(self, key, name, extra="", temp=None):
         if key in self.hop_fired:
             return
         self.hop_fired.add(key)
+        try:
+            t = float(temp) if temp not in (None, "", 0, 0.0) else 0.0
+        except (TypeError, ValueError):
+            t = 0.0
+        if t:
+            self.cfg.update({"boil": {"setpoint": t}})
+            extra = (extra + f" → {t:.1f}°C").strip()
         msg = f"Stage: {name}" + (f" {extra}" if extra else "")
         self.alarm("hop_addition", msg)
-        self.event(f"stage: {name}")
+        self.event(f"stage: {name}" + (f" {t:.1f}°C" if t else ""))
         self.save_state()
 
     def stage_name(self, h, i):
@@ -724,7 +731,7 @@ class Controller:
             name = self.stage_name(h, i)
             at = float(h.get("at_min") or 0)
             if remaining <= at + 0.02:
-                self._fire_hop(f"b{i}", name, f"({int(at)} min)")
+                self._fire_hop(f"b{i}", name, f"({int(at)} min)", h.get("temp"))
 
     def next_hop(self):
         mode = self.cfg.c.get("mode")
@@ -765,7 +772,15 @@ class Controller:
                 return None
             pending.sort(key=lambda x: -x[0])
             at, name, wait = pending[0]
-            return {"name": name, "in_min": round(wait, 1), "at_min": at}
+            temp = None
+            for i, h in enumerate(b.get("stages") or b.get("hops") or []):
+                if self.stage_name(h, i) == name:
+                    try:
+                        temp = float(h.get("temp") or 0) or None
+                    except (TypeError, ValueError):
+                        temp = None
+                    break
+            return {"name": name, "in_min": round(wait, 1), "at_min": at, "temp": temp}
         return None
 
     # ---- profile
