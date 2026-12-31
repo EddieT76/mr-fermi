@@ -43,7 +43,7 @@ try:
 except Exception:  # pragma: no cover
     mqtt = None
 
-VERSION = "0.2.18"
+VERSION = "0.2.19"
 FACTORY_PIN = "1988"
 PROJECT_URL = "https://github.com/EddieT76/mr-fermi"
 log = logging.getLogger("fermenter")
@@ -118,9 +118,9 @@ DEFAULTS = {
     "profile": {
         "start": None,
         "steps": [
-            {"temp": 18.0, "hours": 96, "ramp_hours": 0},
-            {"temp": 21.0, "hours": 48, "ramp_hours": 24},
-            {"temp": 2.0, "hours": 72, "ramp_hours": 0},
+            {"temp": 18.0, "hours": 96, "ramp_hours": 0, "hop": "", "hop_min": 0},
+            {"temp": 21.0, "hours": 48, "ramp_hours": 24, "hop": "", "hop_min": 0},
+            {"temp": 2.0, "hours": 72, "ramp_hours": 0, "hop": "", "hop_min": 0},
         ],
     },
     "boil": {
@@ -131,6 +131,8 @@ DEFAULTS = {
         "heater_channel": 3,     # id 3 = channel 4
         "pump": True,            # recirc pump
         "pump_with_heat": False, # if true, pump follows the element
+        "duration_min": 60,      # hop timer length
+        "hops": [],              # [{at_min, name}] minutes remaining
     },
     "web": {"port": 8080, "password": ""},
     "wifi": {
@@ -455,6 +457,8 @@ class Controller:
             self.heater = ToggleOutlet("heater", GPIO(r["gpio_base"], r["heater_gpio"], r["active_high"]), self)
         self.pump = ToggleOutlet("pump", None, self)
         self.kettle = ToggleOutlet("kettle", None, self)
+        self.hop_fired = set()
+        self.boil_clock_start = None
         self.load_state()
 
     # ---- persistence: the STI-PC keeps its state if only the panel reboots
@@ -467,6 +471,8 @@ class Controller:
               for o in (self.fridge, self.heater, self.pump, self.kettle)}
         st["cool_overshoots"] = list(self.cool_overshoots)
         st["heat_overshoots"] = list(self.heat_overshoots)
+        st["hop_fired"] = sorted(self.hop_fired)
+        st["boil_clock_start"] = self.boil_clock_start
         tmp = os.path.join(self.data_dir, "state.json.tmp")
         with open(tmp, "w") as f:
             json.dump(st, f)
@@ -490,6 +496,11 @@ class Controller:
                             dest.append(float(v))
                         except (TypeError, ValueError):
                             pass
+                self.hop_fired = set(str(x) for x in (st.get("hop_fired") or []))
+                try:
+                    self.boil_clock_start = float(st["boil_clock_start"]) if st.get("boil_clock_start") else None
+                except (TypeError, ValueError):
+                    self.boil_clock_start = None
             except Exception as e:
                 log.warning("state restore failed: %s", e)
         self.seed_learn_from_csv()
@@ -639,6 +650,107 @@ class Controller:
             nows = f"{g:.3f}" if unit == "SG" else f"{g:.1f}°P"
             tgts = f"{tgt:.3f}" if unit == "SG" else f"{tgt:.1f}°P"
             self.alarm("gravity_target", f"Gravity at target {tgts} — now {nows}")
+
+    def _fire_hop(self, key, name, extra=""):
+        if key in self.hop_fired:
+            return
+        self.hop_fired.add(key)
+        msg = f"Hop addition: {name}" + (f" {extra}" if extra else "")
+        self.alarm("hop_addition", msg)
+        self.event(f"hop: {name}")
+        self.save_state()
+
+    def check_hop_additions(self):
+        """Latch hop-addition alarms from the profile clock or the boil timer."""
+        mode = self.cfg.c.get("mode")
+        if mode == "profile":
+            p = self.cfg.c.get("profile") or {}
+            if not p.get("start"):
+                return
+            el = (time.time() - p["start"]) / 3600
+            prev = None
+            for i, s in enumerate(p.get("steps") or []):
+                ramp = s.get("ramp_hours", 0) if prev is not None else 0
+                if el < ramp:
+                    return
+                el -= ramp
+                if el < float(s.get("hours") or 0):
+                    hop = (s.get("hop") or "").strip()
+                    if hop and el * 60.0 >= float(s.get("hop_min") or 0):
+                        self._fire_hop(f"p{i}", hop)
+                    return
+                el -= float(s.get("hours") or 0)
+                prev = s.get("temp")
+            return
+        if mode != "boil":
+            if self.boil_clock_start is not None:
+                self.boil_clock_start = None
+                self.save_state()
+            return
+        b = self.cfg.c.get("boil") or {}
+        hops = b.get("hops") or []
+        if not hops:
+            return
+        kettle = self.temp("fermenter")
+        sp = float(b.get("setpoint") or 100)
+        if self.boil_clock_start is None:
+            if kettle is not None and kettle >= sp - 0.5:
+                self.boil_clock_start = time.time()
+                self.hop_fired = {k for k in self.hop_fired if not str(k).startswith("b")}
+                self.event("boil hop timer started")
+                self.save_state()
+            return
+        elapsed = (time.time() - self.boil_clock_start) / 60.0
+        duration = float(b.get("duration_min") or 60)
+        remaining = duration - elapsed
+        for i, h in enumerate(hops):
+            name = (h.get("name") or "").strip()
+            if not name:
+                continue
+            at = float(h.get("at_min") or 0)
+            if remaining <= at + 0.02:
+                self._fire_hop(f"b{i}", name, f"({int(at)} min)")
+
+    def next_hop(self):
+        mode = self.cfg.c.get("mode")
+        if mode == "profile":
+            p = self.cfg.c.get("profile") or {}
+            if not p.get("start"):
+                return None
+            el = (time.time() - p["start"]) / 3600
+            prev = None
+            for i, s in enumerate(p.get("steps") or []):
+                ramp = s.get("ramp_hours", 0) if prev is not None else 0
+                hold = float(s.get("hours") or 0)
+                hop = (s.get("hop") or "").strip()
+                at_h = float(s.get("hop_min") or 0) / 60.0
+                if el < ramp + hold:
+                    into = max(0.0, el - ramp)
+                    if hop and f"p{i}" not in self.hop_fired and into < at_h:
+                        return {"name": hop, "in_min": round((at_h - into) * 60, 1)}
+                    if hop and f"p{i}" not in self.hop_fired:
+                        return {"name": hop, "in_min": 0}
+                    return None
+                el -= ramp + hold
+                prev = s.get("temp")
+            return None
+        if mode == "boil" and self.boil_clock_start:
+            b = self.cfg.c.get("boil") or {}
+            duration = float(b.get("duration_min") or 60)
+            remaining = duration - (time.time() - self.boil_clock_start) / 60.0
+            pending = []
+            for i, h in enumerate(b.get("hops") or []):
+                name = (h.get("name") or "").strip()
+                if not name or f"b{i}" in self.hop_fired:
+                    continue
+                at = float(h.get("at_min") or 0)
+                pending.append((at, name, max(0.0, remaining - at)))
+            if not pending:
+                return None
+            pending.sort(key=lambda x: -x[0])
+            at, name, wait = pending[0]
+            return {"name": name, "in_min": round(wait, 1), "at_min": at}
+        return None
 
     # ---- profile
     def profile_target(self):
@@ -1086,6 +1198,7 @@ class Controller:
             self.alarm("fermentation_complete",
                        "gravity stable - fermentation looks complete" if self.fermentation_stable() else None)
             self.check_fg_target()
+        self.check_hop_additions()
 
     async def boil_tick(self):
         """Wort boiler: CH1 kettle temp, Shelly PM4 ch 3 pump / ch 4 element."""
@@ -1402,6 +1515,13 @@ class Controller:
                 "pump": bool((c.get("boil") or {}).get("pump")),
             },
             "boil_runaway": "boil_runaway" in self.alarms,
+            "hop_addition": "hop_addition" in self.alarms,
+            "next_hop": self.next_hop(),
+            "boil_remaining_min": (
+                None if self.boil_clock_start is None else
+                round(float((c.get("boil") or {}).get("duration_min") or 60)
+                      - (time.time() - self.boil_clock_start) / 60.0, 1)
+            ),
         }
         for e in extras:
             snap[f"{e['id']}_temp"] = e["temp"] if e.get("enabled") else None
@@ -1531,6 +1651,8 @@ class MQTTBridge:
             self.cli.publish(f"{self.base}/alarm/gravity_target", gt, retain=True)
             br = "ON" if "boil_runaway" in (s.get("alarms") or {}) else "OFF"
             self.cli.publish(f"{self.base}/alarm/boil_runaway", br, retain=True)
+            hp = "ON" if "hop_addition" in (s.get("alarms") or {}) else "OFF"
+            self.cli.publish(f"{self.base}/alarm/hop_addition", hp, retain=True)
             self.last_payload, self.last_pub = core, time.time()
 
     def discovery(self):
@@ -1586,6 +1708,10 @@ class MQTTBridge:
              "icon": "mdi:fire-alert",
              "state_topic": f"{b}/alarm/boil_runaway",
              "payload_on": "ON", "payload_off": "OFF"}),
+            ("binary_sensor", "hop_addition", {"name": "Hop addition", "device_class": "problem",
+             "icon": "mdi:hops",
+             "state_topic": f"{b}/alarm/hop_addition",
+             "payload_on": "ON", "payload_off": "OFF"}),
         ]
         for e in self.ctrl.extras_public():
             if not e.get("enabled"):
@@ -1606,6 +1732,10 @@ def set_mode(ctrl, mode):
     patch = {"mode": mode}
     if mode == "profile" and not ctrl.cfg.c["profile"].get("start"):
         patch["profile"] = {"start": time.time()}
+        ctrl.hop_fired = {k for k in ctrl.hop_fired if not str(k).startswith("p")}
+    if mode != "boil" and ctrl.boil_clock_start is not None:
+        ctrl.boil_clock_start = None
+        ctrl.save_state()
     ctrl.cfg.update(patch)
 
 
@@ -1680,9 +1810,17 @@ def make_app(ctrl: Controller):
             if "pump" in d:
                 ctrl.cfg.update({"boil": {"pump": bool(d["pump"])}})
             if d.get("profile") == "start":
+                ctrl.hop_fired = {k for k in ctrl.hop_fired if not str(k).startswith("p")}
                 ctrl.cfg.update({"profile": {"start": time.time()}, "mode": "profile"})
             elif d.get("profile") == "stop":
                 ctrl.cfg.update({"profile": {"start": None}})
+            if d.get("boil_timer") == "start":
+                ctrl.boil_clock_start = time.time()
+                ctrl.hop_fired = {k for k in ctrl.hop_fired if not str(k).startswith("b")}
+                ctrl.save_state()
+            elif d.get("boil_timer") == "stop":
+                ctrl.boil_clock_start = None
+                ctrl.save_state()
             ctrl.event(f"control: {d}")
         except Exception as e:
             return web.json_response({"error": str(e)}, status=400)
@@ -1717,7 +1855,7 @@ def make_app(ctrl: Controller):
 
     async def post_clear(request):
         for k in list(ctrl.alarms):
-            if k.endswith("_stuck_on") or k.endswith("_no_effect") or k in ("heat_runaway", "gravity_target", "boil_runaway"):
+            if k.endswith("_stuck_on") or k.endswith("_no_effect") or k in ("heat_runaway", "gravity_target", "boil_runaway", "hop_addition"):
                 ctrl.alarm(k)
         return web.json_response(ctrl.snapshot())
 

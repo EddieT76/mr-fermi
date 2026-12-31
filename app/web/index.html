@@ -79,7 +79,9 @@ summary{display:flex;align-items:center;gap:8px}
       <div class="lbl" id="learn" style="margin-top:8px"></div>
       <div id="boilBox" style="display:none;margin-top:10px">
         <label style="margin-top:8px"><input id="c_pump" type="checkbox" onchange="ctl({pump:this.checked})"> Recirc pump (Shelly ch 3)</label>
-        <div class="lbl" id="boilHint">− / + / Set above is the kettle target (CH1). Max 108 °C kills the element. Chamber fridge/heater stay off.</div>
+        <div class="row" style="margin-top:8px"><button class="pri" onclick="ctl({boil_timer:'start'})">Start hop timer</button><button onclick="ctl({boil_timer:'stop'})">Reset timer</button></div>
+        <div class="lbl" id="boilHint">− / + / Set above is the kettle target (CH1). Hop clock starts at setpoint. Max 108 °C kills the element.</div>
+        <div class="lbl" id="hopHint" style="margin-top:6px"></div>
       </div>
     </div>
     <div class="card">
@@ -126,8 +128,8 @@ summary{display:flex;align-items:center;gap:8px}
     <label><input data-k="auto_resync" type="checkbox"> Auto-resync on runaway</label>
   </div></details>
   <details><summary><span>Profile</span> <button type="button" class="hbtn" onclick="event.preventDefault();event.stopPropagation();help('profile')">?</button></summary>
-    <div class="lbl">A profile is a timed temperature schedule. With mode set to <b>Profile</b> (or tap Start), Mr. Fermi walks each step: ramp-in hours, then hold at that °C. It does not control gravity — it only changes the setpoint over time. START/STOP on the glass is the same clock. Finishing-gravity alarm is under Control.</div>
-    <table><thead><tr><th>#</th><th>Temp °C</th><th>Hold h</th><th>Ramp-in h</th><th></th></tr></thead><tbody id="steps"></tbody></table>
+    <div class="lbl">Timed temperature schedule (Profile mode). Each step: target °C, hold hours, optional ramp-in. <b>Hop</b> + <b>At min</b> latches a hop-addition alarm that many minutes into the hold (0 = start of the hold). Use the Wort boiler hop list for a 60-minute kettle schedule.</div>
+    <table><thead><tr><th>#</th><th>Temp °C</th><th>Hold h</th><th>Ramp-in h</th><th>Hop</th><th>At min</th><th></th></tr></thead><tbody id="steps"></tbody></table>
     <div class="row" style="margin-top:8px"><button onclick="addStep()">+ step</button><button onclick="ctl({profile:'start'})">Start profile now</button><button onclick="ctl({profile:'stop'})">Stop profile</button></div>
   </details>
   <details><summary><span>Sensors (Modbus RTU)</span> <button type="button" class="hbtn" onclick="event.preventDefault();event.stopPropagation();help('sensors')">?</button></summary><div class="fields">
@@ -177,7 +179,12 @@ summary{display:flex;align-items:center;gap:8px}
     <label>Element Shelly id (ch 4 = 3)<input data-k="boil.heater_channel" type="number" min="0" max="3"></label>
     <label><input data-k="boil.pump" type="checkbox"> Pump on in boil mode</label>
     <label><input data-k="boil.pump_with_heat" type="checkbox"> Pump follows element</label>
-  </div><div class="lbl">Mode <b>Wort boiler</b> uses PT100 <b>CH1</b> as the kettle probe. Shelly Pro 4PM: id 0/1 stay fridge/heater; id <b>2</b> = faceplate channel 3 pump; id <b>3</b> = channel 4 element. Chamber outlets are forced off. Needs Relays backend Shelly and a shared host. Kill at max °C latches until Clear alarms.</div></details>
+    <label>Boil length min (hop clock)<input data-k="boil.duration_min" type="number" step="1"></label>
+  </div>
+  <div class="lbl">Hop schedule uses <b>minutes remaining</b> (60 = first wort, 15 = flavour, 0 = flameout). Timer starts when CH1 hits the kettle setpoint, or tap Start hop timer.</div>
+  <table><thead><tr><th>At min left</th><th>Hop / addition</th><th></th></tr></thead><tbody id="hops"></tbody></table>
+  <div class="row" style="margin-top:8px"><button onclick="addHop()">+ hop</button></div>
+  <div class="lbl">Mode <b>Wort boiler</b> uses PT100 <b>CH1</b> as the kettle probe. Shelly Pro 4PM: id 0/1 stay fridge/heater; id <b>2</b> = faceplate channel 3 pump; id <b>3</b> = channel 4 element. Chamber outlets are forced off. Needs Relays backend Shelly and a shared host. Kill at max °C latches until Clear alarms.</div></details>
   <details><summary><span>iSpindel</span> <button type="button" class="hbtn" onclick="event.preventDefault();event.stopPropagation();help('ispindel')">?</button></summary><div class="fields">
     <label>Name (blank = any)<input data-k="ispindel.name"></label>
     <label>Gravity unit<select data-k="ispindel.gravity_unit"><option>SG</option><option>P</option></select></label>
@@ -285,13 +292,14 @@ timing:{t:'Timing &amp; safety',b:`<ul>
 <li><b>Trend check / min Δ</b> — after an outlet turns on, air must move this much or you get fridge/heater_no_effect (stuck relay or empty socket).</li>
 <li><b>Auto-resync on runaway</b> — one corrective pulse if air proves the software state is wrong, then stay disarmed.</li>
 </ul>`},
-profile:{t:'Profile',b:`<p>A timed <b>temperature</b> program only — like a lager schedule: hold 10 °C, ramp to 18 °C for a diacetyl rest, then crash to 2 °C. It does not read gravity or dump hops.</p>
+profile:{t:'Profile',b:`<p>Timed temperature program. Each row is a step: temp, hold hours, optional ramp. <b>Hop</b> is a named hop-addition alarm; <b>At min</b> is minutes into that hold (0 = as soon as the hold starts).</p>
 <ul>
 <li><b>Temp °C</b> — setpoint for that step.</li>
 <li><b>Hold h</b> — hours at that temp after the ramp.</li>
 <li><b>Ramp-in h</b> — hours to ease from the previous step (0 = jump).</li>
+<li><b>Hop / At min</b> — latches <code>Hop addition: …</code> on the panel, MQTT <code>fermenter/alarm/hop_addition</code>, HA binary sensor. Clear alarms after you dump the hops.</li>
+<li>For a kettle hop schedule (60 / 15 / 0 min left) use Wort boiler → hop list, not these hours.</li>
 <li>Start/Stop here or START/STOP on the glass. Mode becomes Profile.</li>
-<li>Finishing gravity is under Control, not in the profile table.</li>
 </ul>`},
 sensors:{t:'Sensors (Modbus RTU)',b:`<p>PT100s on RS-485. Fermenter = CH1, chamber air = CH2. Extra 1/2 are optional (outside air, etc.). Untick an extra until that probe is wired or it will alarm ~−50 °C.</p>
 <ul>
@@ -316,6 +324,7 @@ boil:{t:'Wort boiler',b:`<p>Second controller mode. Put the kettle PT100 on <b>C
 <li>Pump is a checkbox (or glass PUMP). Optional “pump follows element”.</li>
 <li>≥ max °C (108) latches <b>boil runaway</b>, kills element and pump, MQTT <code>fermenter/alarm/boil_runaway</code>. Clear alarms to resume.</li>
 <li>No CH1 reading → element and pump off.</li>
+<li><b>Hop list</b> — minutes remaining in the boil (60 = first wort). Clock starts when CH1 reaches setpoint, or Start hop timer. Alarm latches until Clear alarms.</li>
 </ul>`},
 ispindel:{t:'iSpindel / GravityMon',b:`<p>Floating hydrometer in the beer. HTTP POST to <code>/ispindel</code> on port 8080, or MQTT on the topic below.</p>
 <ul>
@@ -387,6 +396,8 @@ function render(){
   if(document.activeElement!==$('c_sp'))$('c_sp').value=S.mode==='boil'?((S.boil&&S.boil.setpoint)||100):S.setpoint;
   document.querySelectorAll('.man').forEach(b=>b.disabled=S.mode!='manual');
   if(document.activeElement!==$('c_fg'))$('c_fg').value=S.fg_target??0;
+  const nh=S.next_hop;const left=S.boil_remaining_min;
+  if($('hopHint'))$('hopHint').textContent=S.mode!=='boil'?'':(left==null?'Hop timer: waiting for kettle at setpoint':('Boil '+left+' min left'+(nh?(' — next: '+nh.name+' in '+nh.in_min+' min'):'')));
   const a=Object.entries(S.alarms||{});$('alarms').innerHTML=a.length?a.map(([k,m])=>`<div class="alarm">⚠ ${m}</div>`).join(''):'<span class="lbl">none</span>';
   $('events').innerHTML=(S.events||[]).map(e=>`<div class="ev">${new Date(e.ts*1000).toLocaleString()} — ${e.msg}</div>`).join('');
 }
@@ -402,7 +413,8 @@ const get=(o,k)=>k.split('.').reduce((a,p)=>a?.[p],o);
 function put(o,k,v){const ps=k.split('.');let a=o;ps.slice(0,-1).forEach(p=>a=a[p]??={});a[ps.at(-1)]=v}
 function fillCfg(){
   document.querySelectorAll('[data-k]').forEach(el=>{const v=get(C,el.dataset.k);if(el.type=='checkbox')el.checked=!!v;else el.value=v??''});
-  $('steps').innerHTML=C.profile.steps.map((s,n)=>`<tr><td>${n+1}</td><td><input type="number" step="0.1" value="${s.temp}"></td><td><input type="number" step="1" value="${s.hours}"></td><td><input type="number" step="1" value="${s.ramp_hours||0}"></td><td><button onclick="this.closest('tr').remove()">✕</button></td></tr>`).join('');
+  $('steps').innerHTML=C.profile.steps.map((s,n)=>`<tr><td>${n+1}</td><td><input type="number" step="0.1" value="${s.temp}"></td><td><input type="number" step="1" value="${s.hours}"></td><td><input type="number" step="1" value="${s.ramp_hours||0}"></td><td><input value="${s.hop||''}" placeholder="e.g. Cascade"></td><td><input type="number" step="1" value="${s.hop_min||0}"></td><td><button onclick="this.closest('tr').remove()">✕</button></td></tr>`).join('');
+  $('hops').innerHTML=(C.boil&&C.boil.hops||[]).map(h=>`<tr><td><input type="number" step="1" value="${h.at_min??0}"></td><td><input value="${h.name||''}" placeholder="e.g. Magnum"></td><td><button onclick="this.closest('tr').remove()">✕</button></td></tr>`).join('');
   $('sensors').innerHTML=Object.entries(C.modbus.sensors).map(([n,s])=>{
     const core=n==='fermenter'||n==='chamber';
     const on=core||s.enabled!==false;
@@ -412,11 +424,13 @@ function fillCfg(){
 function applyPreset(){const v=val('preset');if(!v)return;const [f,r1,r2,sc]=v.split(',').map(Number);
   [...$('sensors').rows].forEach((row,i)=>{if(row.dataset.n!=='fermenter'&&row.dataset.n!=='chamber')return;const s=k=>row.querySelector(`[data-s=${k}]`);s('func').value=f;s('reg').value=i?r2:r1;s('scale').value=sc});
   toast('Preset applied. Press Save configuration')}
-function addStep(){$('steps').insertAdjacentHTML('beforeend',`<tr><td>+</td><td><input type="number" step="0.1" value="18"></td><td><input type="number" value="24"></td><td><input type="number" value="0"></td><td><button onclick="this.closest('tr').remove()">✕</button></td></tr>`)}
+function addStep(){$('steps').insertAdjacentHTML('beforeend',`<tr><td>+</td><td><input type="number" step="0.1" value="18"></td><td><input type="number" value="24"></td><td><input type="number" value="0"></td><td><input placeholder="hop"></td><td><input type="number" value="0"></td><td><button onclick="this.closest('tr').remove()">✕</button></td></tr>`)}
+function addHop(){$('hops').insertAdjacentHTML('beforeend',`<tr><td><input type="number" value="60"></td><td><input placeholder="e.g. Magnum"></td><td><button onclick="this.closest('tr').remove()">✕</button></td></tr>`)}
 async function saveCfg(){
   const p={};
   document.querySelectorAll('[data-k]').forEach(el=>{let v=el.type=='checkbox'?el.checked:el.value;if(el.type=='number')v=+v;put(p,el.dataset.k,v)});
-  p.profile={steps:[...$('steps').rows].map(r=>{const i=r.querySelectorAll('input');return{temp:+i[0].value,hours:+i[1].value,ramp_hours:+i[2].value}})};
+  p.profile={steps:[...$('steps').rows].map(r=>{const i=r.querySelectorAll('input');return{temp:+i[0].value,hours:+i[1].value,ramp_hours:+i[2].value,hop:i[3].value,hop_min:+i[4].value||0}})};
+  p.boil=p.boil||{};p.boil.hops=[...$('hops').rows].map(r=>{const i=r.querySelectorAll('input');return{at_min:+i[0].value,name:i[1].value}});
   p.modbus.sensors={};[...$('sensors').rows].forEach(r=>{
     const s={};r.querySelectorAll('input').forEach(i=>{
       if(i.dataset.s==='enabled')s.enabled=i.checked;
